@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4f3ed">
+  <title>画境 · 山水场景工作台</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="画境首页"><span class="brand-mark"><img src="/images/logo.png" alt=""></span><span>画境 <small>PAINTING WORLD</small></span></a>
+      <div class="header-note"><span class="header-dot"></span> 山水场景工作台</div>
+    </header>
+    <main class="workspace">
+      <section class="intro"><div><p class="eyebrow">山水 · 空间 · 想象</p><h1>走进画中的山水</h1><p class="intro-text">上传一幅山水画，探索它的另一种空间。</p></div><span class="intro-seal" aria-hidden="true">画<br>境</span></section>
+      <div class="layout">
+        <aside class="panel input-panel" aria-labelledby="input-title">
+          <div class="section-heading"><div><p class="overline">YOUR IMAGE</p><h2 id="input-title">选择一幅画</h2></div><span class="heading-detail">山水画 / 图片</span></div>
+          <label class="upload" id="drop-zone" for="image-input">
+            <input id="image-input" type="file" accept="image/jpeg,image/png" hidden>
+            <div id="upload-empty" class="upload-empty"><span class="upload-icon" aria-hidden="true">＋</span><strong>点击上传或拖拽图片至此</strong><span>支持 JPG、PNG，最大 10 MB</span></div>
+            <img id="source-image" alt="上传的山水画预览" hidden>
+            <span id="replace-label" class="replace-label" hidden>更换图片 ↗</span>
+          </label>
+          <p class="input-message" id="input-message" role="status">选择一张山水画，开启场景生成。</p>
+          <button class="generate-button" id="generate" disabled><span>生成场景</span><span aria-hidden="true">↗</span></button>
+          <div class="divider"></div>
+          <div class="section-heading progress-heading"><div><p class="overline">GENERATION</p><h2>生成进度</h2></div></div>
+          <div class="branch-list" aria-live="polite">
+            <div class="branch" id="original-branch"><span class="branch-icon">山</span><div class="branch-copy"><strong>原画场景</strong><span class="branch-detail">等待上传图片</span></div><span class="status-dot"></span></div>
+            <div class="branch" id="realistic-branch"><span class="branch-icon warm">景</span><div class="branch-copy"><strong>写实场景</strong><span class="branch-detail">等待上传图片</span></div><span class="status-dot"></span></div>
+          </div>
+          <div id="realistic-preview" class="realistic-preview" hidden><div><span>写实图预览</span></div><img id="realistic-image" alt="生成的写实风景预览"></div>
+        </aside>
+        <section class="panel scene-panel" aria-labelledby="scene-title">
+          <div class="scene-header"><div><p class="overline">SCENE VIEWER</p><h2 id="scene-title">场景预览</h2></div><div class="tabs" role="tablist" aria-label="选择场景"><button class="tab active" type="button" role="tab" aria-selected="true" data-branch="original">原画场景</button><button class="tab" type="button" role="tab" aria-selected="false" data-branch="realistic">写实场景</button></div></div>
+          <div class="viewport" id="viewport"><div id="canvas-container" class="canvas-container"></div><div class="empty-scene" id="scene-empty"><div class="empty-art" aria-hidden="true"><span class="sun"></span><span class="mountain mountain-back"></span><span class="mountain mountain-front"></span><span class="water-line"></span></div><p class="empty-title">一幅画，一个新世界</p><p id="scene-message">上传山水画，生成后在这里探索场景</p></div><div class="viewer-label" id="viewer-label" hidden>拖动旋转 <span>·</span> 滚轮缩放 <span>·</span> 右键平移</div></div>
+          <div class="scene-footer"><div><span class="footer-dot"></span><span id="viewer-status">等待生成场景</span></div><button id="reset-camera" class="reset-button" disabled>↺ <span>重置视角</span></button></div>
+        </section>
+      </div>
+    </main>
+    <footer class="page-footer"><span>画境 <span class="footer-separator">/</span> 让山水跃然于空间</span><span>IMAGE TO 3D EXPERIENCE</span></footer>
+  </div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
