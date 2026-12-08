@@ -1,28 +1,28 @@
 # API 接口文档
 
-本文描述浏览器当前的接口调用需求，以及队友仓库已有的 FlashWorld 服务协议。预处理、写实化和应用服务端的接口是**待实现的前端约定**，尚未代表已有服务或已经完成联调。FlashWorld 服务的权威协议与部署细节见 [backend/docs/API.md](backend/docs/API.md)。
+本文描述浏览器的接口调用需求，以及 FlashWorld 后端的对应路由。预处理和写实化路由已有占位实现，当前返回 501。FlashWorld 的协议与部署细节见 [后端 API 文档](../backend/docs/API.md)。
 
 ## 服务与认证
 
 ```text
-前端浏览器 ── 同源 /api/* ──> 应用服务端（待实现）
-                                  ├─ 预处理与写实化服务（待实现）
-                                  └─ X-API-Key ──> FlashWorld FastAPI（已实现）
+前端浏览器 ── 同源 /api/* ──> Vite 开发代理 ── X-API-Key ──> FlashWorld FastAPI
+                                                               ├─ 预处理路由（501 占位）
+                                                               └─ 写实化路由（501 占位）
 ```
 
-当前 [frontend/src/api.js](frontend/src/api.js) 使用 `fetch('/api/...')`，也就是向页面所在 origin 请求。Vite 当前没有 API 代理，开发时需要新增代理或以同源方式部署应用服务端。应用服务端持有 GPU 服务地址与 `X-API-Key`，对外转发任务、查询和资产请求。密钥不能写入浏览器代码。FlashWorld 远端除健康检查外的 `/api/*` 都需要该请求头。
+当前 [src/api.js](src/api.js) 使用 `fetch('/api/...')`，即向页面所在 origin 请求。`vite.config.js` 的开发代理通过 `FLASHWORLD_API_BASE` 指向后端，并从服务端环境变量 `FLASHWORLD_API_KEY` 加入请求头。FlashWorld 远端除健康检查外的 `/api/*` 都需要该请求头。配置方式见 [README](README.md#前端安装运行与联调)。正式应用服务端仍需实现，其部署方式和对用户的认证机制尚未确定。
 
-应用服务端负责将队友后端的相对资产路径继续映射到前端同源 `/api/assets/{job_id}/{filename}`。前端当前只接受以对应任务路径开头且不含 `..` 的 SPZ 路径。应用服务端的实现位置、部署方式和对用户的认证机制尚未确定。
+Vite 开发代理保持路径不变，使队友后端的相对资产路径映射到同源 `/api/assets/{job_id}/{filename}`。前端当前只接受以对应任务路径开头且不含 `..` 的 SPZ 路径。
 
 ## 接口一览
 
 | 浏览器请求 | 调用函数 | 状态与目的 |
 | --- | --- | --- |
-| `POST /api/preprocess` | `preprocessImage()` | 待实现，将图片处理后返回 |
-| `POST /api/realistic` | `generateRealisticImage()` | 待实现，将山水画转换成写实图片 |
-| `POST /api/generate` | `submitScene()` | 应用服务端代理待实现，远端 FlashWorld 已提供 |
-| `GET /api/jobs/{job_id}` | `getJobStatus()` | 应用服务端代理待实现，远端 FlashWorld 已提供 |
-| `GET /api/assets/{job_id}/{filename}` | `downloadScene()` | 应用服务端代理待实现，远端 FlashWorld 已提供 |
+| `POST /api/preprocess` | `preprocessImage()` | `routes.py` 的 `preprocess()` 已提供 501 占位，图片处理待实现 |
+| `POST /api/realistic` | `generateRealisticImage()` | `routes.py` 的 `realistic()` 已提供 501 占位，模型调用待实现 |
+| `POST /api/generate` | `submitScene()` | `routes.py` 的 `generate()` 已实现，开发代理已提供 |
+| `GET /api/jobs/{job_id}` | `getJobStatus()` | `routes.py` 的 `job_status()` 已实现，开发代理已提供 |
+| `GET /api/assets/{job_id}/{filename}` | `downloadScene()` | `routes.py` 的 `asset()` 已实现，开发代理已提供 |
 | `GET /api/health` | 当前前端未调用 | 远端 FlashWorld 已提供，无需密钥 |
 
 ## 共同通信格式和前端处理
@@ -39,7 +39,7 @@
 
 ## POST /api/preprocess
 
-**状态：待实现。** 原画和写实图在提交 3D 任务前分别调用一次。前端调用 `preprocessImage(image, signal)`，并在等待时显示「正在预处理图片」。
+**状态：后端 `backend/backend/api/routes.py` 中的 `preprocess(image)` 是占位路由。** 验证通过的 multipart 请求返回 HTTP 501，响应为 `{"detail":"Image preprocessing is not implemented"}`。原画和写实图在提交 3D 任务前分别调用一次。前端调用 `preprocessImage(image, signal)`，并在等待时显示「正在预处理图片」。待实现的处理逻辑应读取输入、执行预处理并按下述格式返回图片；占位路由目前不处理图片内容。
 
 | 请求项 | 格式 | 含义 |
 | --- | --- | --- |
@@ -69,7 +69,7 @@ Content-Type: image/png
 
 ## POST /api/realistic
 
-**状态：待实现。** 写实分支在预处理之前调用 `generateRealisticImage(image, signal)`，输入为用户上传的原画。请求格式和图片响应格式与预处理接口相同。成功后前端显示写实图预览，并把返回图片传给 `runSceneBranch()`。
+**状态：后端 `backend/backend/api/routes.py` 中的 `realistic(image)` 是占位路由。** 验证通过的 multipart 请求返回 HTTP 501，响应为 `{"detail":"Image translation is not implemented"}`。写实分支在预处理之前调用 `generateRealisticImage(image, signal)`，输入为用户上传的原画。请求格式和图片响应格式与预处理接口相同。待实现的服务应读取原画、调用生图模型并返回图片字节。成功后前端显示写实图预览，并把返回图片传给 `runSceneBranch()`。
 
 ```http
 POST /api/realistic HTTP/1.1
@@ -89,7 +89,7 @@ Content-Type: image/jpeg
 
 ## POST /api/generate
 
-**状态：FlashWorld 已实现，浏览器同源代理待实现。** `submitScene(image, signal)` 将预处理结果放入 `image` 字段提交。应用服务端向 FlashWorld 转发时添加 `X-API-Key`，并保留 HTTP 状态和 JSON 响应。
+**状态：FlashWorld 的 `generate()` 已实现，Vite 开发代理已提供。** `submitScene(image, signal)` 将预处理结果放入 `image` 字段提交。正式应用服务端仍需向 FlashWorld 转发并添加 `X-API-Key`，保留 HTTP 状态和 JSON 响应。
 
 FlashWorld 支持以下 multipart 字段：
 
@@ -113,7 +113,7 @@ FlashWorld 支持以下 multipart 字段：
 
 ## GET /api/jobs/{job_id}
 
-**状态：FlashWorld 已实现，浏览器同源代理待实现。** 前端 `getJobStatus(jobId, signal)` 在任务处理中每约两秒请求一次。队友服务要求 `X-API-Key`。
+**状态：FlashWorld 的 `job_status()` 已实现，Vite 开发代理已提供。** 前端 `getJobStatus(jobId, signal)` 在任务处理中每约两秒请求一次。队友服务要求 `X-API-Key`。
 
 状态响应字段：
 
@@ -170,7 +170,7 @@ FlashWorld 支持以下 multipart 字段：
 
 ## GET /api/assets/{job_id}/{filename}
 
-**状态：FlashWorld 已实现，浏览器同源代理待实现。** 当前 `downloadScene(jobId, assetPath, signal)` 只使用完成响应中的 SPZ 路径，成功后将响应读取为 `Blob`，传给 Spark。
+**状态：FlashWorld 的 `asset()` 已实现，Vite 开发代理已提供。** 当前 `downloadScene(jobId, assetPath, signal)` 只使用完成响应中的 SPZ 路径，成功后将响应读取为 `Blob`，传给 Spark。
 
 应用服务端需要转发队友服务的身份认证和资产字节。SPZ、PLY 使用 `application/octet-stream`，JSON 使用 `application/json`，MP4 使用 `video/mp4`，PNG 使用 `image/png`。远端支持 HTTP Range，资产默认可能在 7 天后或达到清理阈值时过期，过期返回 410。建议代理保留响应状态、内容类型与 Range 相关头，以便调用方正确处理。
 

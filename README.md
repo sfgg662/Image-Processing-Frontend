@@ -7,9 +7,9 @@
 | 部分 | 状态 |
 | --- | --- |
 | 上传、原画预览、两条分支状态与场景切换 | 前端已实现 |
-| 预处理服务 `/api/preprocess` | 前端调用已预留，服务待实现 |
-| 写实化服务 `/api/realistic` | 前端调用已预留，服务和大模型接入待实现 |
-| 应用服务端 | 待实现，负责提供同源接口、持有 FlashWorld 密钥和转发请求 |
+| 预处理服务 `/api/preprocess` | 后端路由已预留，返回 501，算法待实现 |
+| 写实化服务 `/api/realistic` | 后端路由已预留，返回 501，大模型接入待实现 |
+| 应用服务端 | 正式部署的应用服务端待实现；Vite 开发代理可转发并注入密钥 |
 | FlashWorld 服务 | `backend/` 已实现任务提交、队列、生成和资产下载；GPU 服务器当前状态未核实 |
 | SPZ 浏览 | Three.js 和 Spark 查看器已实现，尚需用实际产物验证初始视角和交互 |
 
@@ -19,12 +19,13 @@
 
 ```text
 project/
-├── README.md                    # 项目总览与调用链
-├── API.md                       # 前端接口契约和 FlashWorld 对接协议
 ├── frontend/
+│   ├── README.md                # 项目总览与调用链
+│   ├── API.md                   # 前端接口契约和 FlashWorld 对接协议
 │   ├── index.html               # 页面结构和入口
 │   ├── images/logo.png          # 页面标识
 │   ├── package.json             # Vite、Three.js、Spark 依赖与命令
+│   ├── vite.config.js           # 本地开发 API 代理
 │   └── src/
 │       ├── style.css            # 页面样式
 │       ├── main.js              # 用户交互、分支流程与状态
@@ -37,19 +38,34 @@ project/
     └── docs/                    # 后端接口、部署及验证报告
 ```
 
-## 运行前端
+## 前端安装、运行与联调
 
-需要 Node.js 和 npm。在项目根目录执行：
+需要 Node.js 20.19+ 或兼容的 Node.js 版本及 npm。以下命令从 `frontend` 目录运行，适用于 Windows PowerShell、Linux 或 macOS 终端。首次安装依赖：
 
 ```bash
-cd frontend
-npm install
+npm ci
+```
+
+在 `frontend` 目录创建 `.env.local`，填入当前后端服务的实际地址和 API Key。可通过受信任渠道向服务维护者获取最新地址与密钥：
+
+```dotenv
+FLASHWORLD_API_BASE=http://127.0.0.1:8000
+FLASHWORLD_API_KEY=填写实际密钥
+```
+
+本机后端使用上面的本地地址；远程 Quick Tunnel 使用其当前 HTTPS 基地址，不要在末尾添加 `/api`。`.env.local` 已被 Git 忽略，密钥由 Vite 的 Node 开发代理读取并加在发往后端的请求中，不提供给浏览器。改动配置后需要重启 Vite。未填写地址时默认使用 `http://127.0.0.1:8000`，未填写密钥时受保护接口返回 401。
+
+```bash
 npm run dev
 ```
 
-按终端输出的地址打开页面。`npm run build` 用于生产构建。Vite 开发服务器目前只提供页面与静态文件，未配置 `/api` 代理。应用服务端接入后需让浏览器的同源 `/api` 请求到达该服务端。
+用浏览器打开终端显示的地址，默认是 `http://127.0.0.1:5173/`。该服务默认仅监听本机，队友可在自己的机器运行前端，再连接可访问的 GPU 后端。不要通过公开网络暴露带密钥的开发代理。
 
-FlashWorld 的安装、启动及公网访问方式见 [后端部署文档](backend/docs/DEPLOYMENT.md)。GPU 模型和权重位于远程环境，本地前端启动不会启动模型服务。
+联调时先检查 `http://127.0.0.1:5173/api/health`。成功返回 JSON 说明前端开发代理可访问后端，`model_ready: false` 在首次任务之前也可能出现。然后在页面上传 JPEG/PNG 并点击生成，本次新增的预处理和写实化路由在后端更新并重启后会返回 501，页面将显示「相关服务尚未接入」。远程服务需要先部署包含这些路由的代码。等队友实现并部署这两个路由后，重新测试两条分支的状态、场景下载和视窗交互。健康检查失败时先核对后端服务、隧道地址和网络，401 时核对服务端密钥。
+
+`npm run build` 输出 `dist/`，`npm run preview` 可预览构建后的静态页面。开发代理只用于 `npm run dev`，不包含在生产构建或预览服务中。正式部署需要应用服务端或反向代理提供同源 `/api` 并在可信服务端附加密钥。当前仓库未实现正式部署用的应用服务端。
+
+FlashWorld 的安装、启动及公网访问方式见 [后端部署文档](../backend/docs/DEPLOYMENT.md)。GPU 模型和权重位于远程环境，本地前端启动不会启动模型服务。
 
 ## 上传到场景展示的调用树
 
@@ -66,21 +82,21 @@ FlashWorld 的安装、启动及公网访问方式见 [后端部署文档](backe
     ├── 原画分支 → runSceneBranch(originalFile, "original", signal)
     │   ├── updateBranchStatus() → 显示当前阶段
     │   ├── api.js → preprocessImage() → postImage() → request()
-    │   │   └── POST /api/preprocess → 返回图片 [应用服务待实现]
+    │   │   └── POST /api/preprocess → 后端占位路由返回 501 [处理待实现]
     │   ├── api.js → submitScene() → postImage() → request()
-    │   │   └── POST /api/generate → job_id [应用服务代理待实现]
+    │   │   └── POST /api/generate → job_id [开发代理已提供]
     │   ├── api.js → getJobStatus() → request()
-    │   │   └── GET /api/jobs/{job_id} → 状态及资产路径 [代理待实现]
+    │   │   └── GET /api/jobs/{job_id} → 状态及资产路径 [开发代理已提供]
     │   └── api.js → downloadScene() → request()
-    │       └── GET /api/assets/{job_id}/scene.spz → Blob [代理待实现]
+    │       └── GET /api/assets/{job_id}/scene.spz → Blob [开发代理已提供]
     └── 写实分支
         ├── api.js → generateRealisticImage() → postImage() → request()
-        │   └── POST /api/realistic → 返回写实图片 [应用服务待实现]
+        │   └── POST /api/realistic → 后端占位路由返回 501 [生图待实现]
         ├── 显示写实图预览
         └── runSceneBranch(realisticFile, "realistic", signal)
             └── 复用上述预处理、提交、轮询及下载流程
 
-应用服务端将 3D 请求转发到队友的 FlashWorld 服务
+Vite 开发代理将请求转发到队友的 FlashWorld 服务
 └── backend/backend/api/routes.py → generate()
     ├── normalize_image() → 验证图片并规范化为 RGB PNG
     └── JobManager.submit() → 保存输入和 queued 任务 → 返回 job_id
@@ -134,10 +150,10 @@ FastAPI 路由接收图片，经 `normalize_image()` 验证后调用 `JobManager
 
 ```text
 浏览器 frontend
-  └─ 同源 /api/* → 应用服务端 [待实现]
-                     ├─ 图片预处理模块 [待实现]
-                     ├─ 写实化大模型服务 [待实现]
+  └─ 同源 /api/* → Vite 开发代理（正式应用服务端待实现）
                      └─ X-API-Key → FlashWorld FastAPI [backend/]
+                                      ├─ 图片预处理路由 [501 占位]
+                                      └─ 写实化路由 [501 占位]
 ```
 
-前端不保存 FlashWorld 的长期密钥。应用服务端需要把其所在地址和密钥作为服务端配置，并在转发任务、状态与资产请求时使用。完整的请求字段、响应格式和错误处理见 [API 接口文档](API.md)。
+Vite 开发代理在服务端读取密钥，正式应用服务端需要实现对应的服务端配置和转发。完整的请求字段、响应格式和错误处理见 [API 接口文档](API.md)。
