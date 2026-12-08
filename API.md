@@ -1,106 +1,138 @@
 # API 接口文档
 
-本文描述浏览器的接口调用需求，以及 FlashWorld 后端的对应路由。预处理和写实化路由已有占位实现，当前返回 501。FlashWorld 的协议与部署细节见 [后端 API 文档](../backend/docs/API.md)。
+本文约定图片预处理、写实化和 3D 生成服务的 HTTP 接口。`/api/preprocess` 与 `/api/realistic` 已有后端占位路由，目前返回 **501**。3D 任务、资产下载和健康检查接口由 FlashWorld 后端实现。各接口均以部署时的服务地址作为 Base URL。
 
-## 服务与认证
-
-```text
-前端浏览器 ── 同源 /api/* ──> Vite 开发代理 ── X-API-Key ──> FlashWorld FastAPI
-                                                               ├─ 预处理路由（501 占位）
-                                                               └─ 写实化路由（501 占位）
-```
-
-当前 [src/api.js](src/api.js) 使用 `fetch('/api/...')`，即向页面所在 origin 请求。`vite.config.js` 的开发代理通过 `FLASHWORLD_API_BASE` 指向后端，并从服务端环境变量 `FLASHWORLD_API_KEY` 加入请求头。FlashWorld 远端除健康检查外的 `/api/*` 都需要该请求头。配置方式见 [README](README.md#前端安装运行与联调)。正式应用服务端仍需实现，其部署方式和对用户的认证机制尚未确定。
-
-Vite 开发代理保持路径不变，使队友后端的相对资产路径映射到同源 `/api/assets/{job_id}/{filename}`。前端当前只接受以对应任务路径开头且不含 `..` 的 SPZ 路径。
-
-## 接口一览
-
-| 浏览器请求 | 调用函数 | 状态与目的 |
+| 接口 | 功能 | 实现状态 |
 | --- | --- | --- |
-| `POST /api/preprocess` | `preprocessImage()` | `routes.py` 的 `preprocess()` 已提供 501 占位，图片处理待实现 |
-| `POST /api/realistic` | `generateRealisticImage()` | `routes.py` 的 `realistic()` 已提供 501 占位，模型调用待实现 |
-| `POST /api/generate` | `submitScene()` | `routes.py` 的 `generate()` 已实现，开发代理已提供 |
-| `GET /api/jobs/{job_id}` | `getJobStatus()` | `routes.py` 的 `job_status()` 已实现，开发代理已提供 |
-| `GET /api/assets/{job_id}/{filename}` | `downloadScene()` | `routes.py` 的 `asset()` 已实现，开发代理已提供 |
-| `GET /api/health` | 当前前端未调用 | 远端 FlashWorld 已提供，无需密钥 |
+| `POST /api/preprocess` | 处理输入图片，返回处理后的图片 | 占位，处理逻辑待实现 |
+| `POST /api/realistic` | 将山水画转换成写实图片 | 占位，生图模型待接入 |
+| `POST /api/generate` | 提交图片并创建 3D 生成任务 | 已实现 |
+| `GET /api/jobs/{job_id}` | 查询任务状态和结果地址 | 已实现 |
+| `GET /api/assets/{job_id}/{filename}` | 下载已完成任务的资产 | 已实现 |
+| `GET /api/health` | 查询服务、队列和模型状态 | 已实现 |
 
-## 共同通信格式和前端处理
+## 通用约定
 
-图片 POST 使用 `multipart/form-data`，字段名为 `image`，字段内容是一个图片文件。浏览器 `FormData` 自动生成 boundary，调用时不要手写 multipart 的 `Content-Type`。函数使用 `AbortSignal`，用户重新选择图片或重新生成时，浏览器可以中止等待旧请求。
+除 `/api/health` 外，上述后端 `/api/*` 接口均要求请求头 `X-API-Key`。图片上传使用 `multipart/form-data`，图片字段名为 `image`。具体认证配置和服务启动方式见[后端部署文档](../backend/docs/DEPLOYMENT.md)。
 
-请求成功时 `request()` 返回 `Response`。非 2xx 响应中，前端优先读取 JSON 的字符串 `detail`，其次读取字符串 `message`，否则显示 HTTP 状态码。当前前端将所有 404 和 501 显示为「相关服务尚未接入」，包括任务或资产请求的 404；服务端可通过其他适当状态码和可读错误说明传达不同失败。网络请求抛错时显示连接失败。
+错误响应通常是 HTTP 非 2xx，响应体为 JSON。例如：
 
 ```json
-{ "detail": "图片处理失败，请检查输入图片" }
+{"detail": "Invalid or missing API key"}
 ```
 
-两条图片接口的成功响应必须是**图片二进制**且 `Content-Type` 以 `image/` 开头。当前代码把响应读取为 `Blob` 再构造 `File`，不会解析 JSON 图片 URL 或 base64。为后续 FlashWorld 上传可用，建议返回 `image/png` 或 `image/jpeg`，并保证内容与 MIME 一致。当前前端给返回的图片使用 `processed.png` 或 `realistic.png` 文件名，即使服务返回 JPEG，后端仍按 MIME 和实际内容检查。
+对于参数校验错误，FastAPI 的 `detail` 也可能是包含多个错误项的数组。3D 任务提交后发生的生成失败通过任务查询的 `status` 和 `error` 表达。
 
-## POST /api/preprocess
+---
 
-**状态：后端 `backend/backend/api/routes.py` 中的 `preprocess(image)` 是占位路由。** 验证通过的 multipart 请求返回 HTTP 501，响应为 `{"detail":"Image preprocessing is not implemented"}`。原画和写实图在提交 3D 任务前分别调用一次。前端调用 `preprocessImage(image, signal)`，并在等待时显示「正在预处理图片」。待实现的处理逻辑应读取输入、执行预处理并按下述格式返回图片；占位路由目前不处理图片内容。
+## 1. 图片预处理
 
-| 请求项 | 格式 | 含义 |
-| --- | --- | --- |
-| `Content-Type` | `multipart/form-data; boundary=...` | 由浏览器生成 |
-| `image` | 文件 | 原画或写实图 |
+### `POST /api/preprocess`
 
-成功响应返回 2xx、`Content-Type: image/png` 或 `image/jpeg` 和图片二进制。建议最终图片满足 FlashWorld 输入限制，包括 JPEG/PNG、文件不超过 10 MiB、最短边至少 64 像素、总像素不超过 2400 万、无动画。具体预处理步骤和参数由该模块确定，当前前端不发送参数。
+**功能**：接收原画或写实图，执行项目所需的图片预处理，返回处理后的图片，供后续 3D 生成使用。具体算法和参数待负责该模块的同学确定。
 
-```http
-POST /api/preprocess HTTP/1.1
-Content-Type: multipart/form-data; boundary=...
+**当前状态**：`backend/backend/api/routes.py` 中的 `preprocess(image)` 是占位实现。携带有效认证和图片字段的请求返回 HTTP 501，不执行图片处理。
 
---...
-Content-Disposition: form-data; name="image"; filename="painting.png"
-Content-Type: image/png
+### 输入
 
-<图片字节>
---...--
-```
+请求头包含 `X-API-Key`，请求体为 `multipart/form-data`。
+
+| 字段 | 必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| `image` | 是 | 文件 | 用户上传的山水画，或写实化接口返回的图片 |
+
+页面上传原画时接受 JPEG 或 PNG，文件最大 10 MiB。当前占位路由只声明必填文件字段并返回 501，图片格式、内容和尺寸的处理逻辑待实现。
+
+### 输出
+
+**实现后的成功响应约定**为 HTTP 200，响应体直接返回图片二进制，`Content-Type` 为 `image/png` 或 `image/jpeg`，且与图片实际编码一致。为保证结果能提交到现有 3D 接口，输出需满足 `/api/generate` 的输入限制。
 
 ```http
 HTTP/1.1 200 OK
 Content-Type: image/png
 
-<处理后的图片字节>
+<处理后的图片二进制>
 ```
 
-## POST /api/realistic
-
-**状态：后端 `backend/backend/api/routes.py` 中的 `realistic(image)` 是占位路由。** 验证通过的 multipart 请求返回 HTTP 501，响应为 `{"detail":"Image translation is not implemented"}`。写实分支在预处理之前调用 `generateRealisticImage(image, signal)`，输入为用户上传的原画。请求格式和图片响应格式与预处理接口相同。待实现的服务应读取原画、调用生图模型并返回图片字节。成功后前端显示写实图预览，并把返回图片传给 `runSceneBranch()`。
+当前占位响应：
 
 ```http
-POST /api/realistic HTTP/1.1
-Content-Type: multipart/form-data; boundary=...
+HTTP/1.1 501 Not Implemented
+Content-Type: application/json
 
-<image 字段包含原画文件>
+{"detail":"Image preprocessing is not implemented"}
 ```
+
+调用方期望直接获得图片文件。若实现使用 URL、base64 或任务 ID 返回结果，需要同步调整调用协议。
+
+---
+
+## 2. 生成写实图片
+
+### `POST /api/realistic`
+
+**功能**：接收一张山水画，通过写实化服务或生图模型生成对应的写实风景图片。
+
+**当前状态**：`backend/backend/api/routes.py` 中的 `realistic(image)` 是占位实现。携带有效认证和图片字段的请求返回 HTTP 501，尚未调用生图模型。
+
+### 输入
+
+请求头包含 `X-API-Key`，请求体为 `multipart/form-data`。
+
+| 字段 | 必填 | 类型 | 说明 |
+| --- | --- | --- | --- |
+| `image` | 是 | 文件 | 用户上传的山水画，页面接受 JPEG 或 PNG，最大 10 MiB |
+
+当前接口未定义提示词、模型名称或其他生成参数。当前占位路由不检查文件的实际图片内容。
+
+### 输出
+
+**实现后的成功响应约定**为 HTTP 200，响应体直接返回写实图片二进制，`Content-Type` 为 `image/png` 或 `image/jpeg`，且与实际编码一致。返回图片随后会提交给 `/api/preprocess`。
 
 ```http
 HTTP/1.1 200 OK
 Content-Type: image/jpeg
 
-<写实图片字节>
+<写实图片二进制>
 ```
 
-当前前端等待此请求直接返回图片，没有发送提示词、模型名称或其他生成参数，也没有为写实化单独实现任务轮询。如果供应商返回任务 ID、URL 或 base64，应由应用服务端完成适配并返回图片字节，或者同步修改前端协议和调用流程。大模型凭证由服务端管理。
+当前占位响应：
 
-## POST /api/generate
+```http
+HTTP/1.1 501 Not Implemented
+Content-Type: application/json
 
-**状态：FlashWorld 的 `generate()` 已实现，Vite 开发代理已提供。** `submitScene(image, signal)` 将预处理结果放入 `image` 字段提交。正式应用服务端仍需向 FlashWorld 转发并添加 `X-API-Key`，保留 HTTP 状态和 JSON 响应。
+{"detail":"Image translation is not implemented"}
+```
 
-FlashWorld 支持以下 multipart 字段：
+若模型供应商返回任务 ID、图片 URL 或 base64，服务端需要取得图片字节并转换为上述响应格式。改为异步任务协议时需同步修改接口调用方。模型凭证由服务端管理。
 
-| 字段 | 类型 | 默认值及限制 | 当前前端 |
-| --- | --- | --- | --- |
-| `image` | 文件 | JPEG/PNG，≤10 MiB，最短边 ≥64，≤2400 万像素，不支持动画 | 必填，已发送 |
-| `prompt` | 字符串 | 空字符串，最多 2000 字符 | 未发送 |
-| `seed` | 整数 | 42，范围 0 至 4294967295 | 未发送 |
-| `trajectory` | 枚举 | `landscape`，可选 `lateral`、`forward`、`orbit` | 未发送 |
+---
 
-成功响应 HTTP 202：
+## 3. 提交 3D 生成任务
+
+### `POST /api/generate`
+
+**功能**：接收图片及可选生成参数，创建一个异步 FlashWorld 任务，返回任务 ID。模型执行由后台 GPU Worker 完成。
+
+**当前状态**：已实现，处理函数为 `backend/backend/api/routes.py` 中的 `generate()`。
+
+### 输入
+
+请求头包含 `X-API-Key`，请求体为 `multipart/form-data`。
+
+| 字段 | 必填 | 类型 | 默认值 | 约束和含义 |
+| --- | --- | --- | --- | --- |
+| `image` | 是 | 文件 | 无 | JPEG 或 PNG，最大 10 MiB，最短边至少 64 像素，总像素不超过 2400 万，不支持动画 |
+| `prompt` | 否 | 字符串 | 空字符串 | 风景描述，最多 2000 字符 |
+| `seed` | 否 | 整数 | `42` | 随机种子，范围 0 至 4294967295 |
+| `trajectory` | 否 | 字符串 | `landscape` | 相机轨迹，可选 `landscape`、`lateral`、`forward`、`orbit` |
+
+服务会处理 EXIF 方向、转换为 RGB PNG，模型输入会中心裁剪并缩放到 704×480。服务以写实风景图为主要输入，原山水画的生成效果需要实测。
+
+### 输出
+
+接受任务时返回 HTTP 202，响应体为 JSON：
 
 ```json
 {
@@ -109,42 +141,45 @@ FlashWorld 支持以下 multipart 字段：
 }
 ```
 
-`job_id` 是 32 位小写十六进制字符串。前端使用它轮询并下载资产。任务可能排队，成功提交并不表示场景已经生成。队列默认最多三个等待任务，GPU 同时执行一个任务。输入图片会由 FlashWorld 服务规范化并中心裁剪、缩放到 704×480。
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `job_id` | 字符串 | 32 位小写十六进制任务 ID，用于查询和获取资产 |
+| `status` | 字符串 | 提交成功时为 `queued` |
 
-## GET /api/jobs/{job_id}
+202 表示任务已接受。默认队列最多有 3 个等待任务，单个 GPU Worker 执行生成。队列满时返回 429，并提供 `Retry-After: 30`。
 
-**状态：FlashWorld 的 `job_status()` 已实现，Vite 开发代理已提供。** 前端 `getJobStatus(jobId, signal)` 在任务处理中每约两秒请求一次。队友服务要求 `X-API-Key`。
+---
 
-状态响应字段：
+## 4. 查询 3D 任务
+
+### `GET /api/jobs/{job_id}`
+
+**功能**：查询任务状态、处理阶段，以及已完成任务的资产地址。
+
+**当前状态**：已实现，处理函数为 `job_status()`。
+
+### 输入
+
+请求头包含 `X-API-Key`，路径参数 `job_id` 是提交接口返回的 32 位小写十六进制字符串。无需请求体。
+
+### 输出
+
+找到任务时返回 HTTP 200 和 JSON：
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `job_id` | 字符串 | 任务 ID |
-| `status` | 字符串 | `queued`、`running`、`completed`、`failed` |
-| `stage` | 字符串或 `null` | 实际处理阶段 |
-| `created_at`、`updated_at` | 数字 | Unix 时间戳，单位秒 |
+| `job_id` | 字符串 | 被查询的任务 ID |
+| `status` | 字符串 | `queued`、`running`、`completed` 或 `failed` |
+| `stage` | 字符串或 `null` | 当前实际处理阶段 |
+| `created_at`、`updated_at` | 数字 | 创建、更新时间，Unix 秒 |
 | `model` | 字符串 | 当前为 `flashworld` |
-| `assets` | 对象 | 完成且未过期时的相对资产路径 |
-| `error` | 对象或 `null` | 失败时包含字符串 `code`、`message` |
-| `expired` | 布尔值 | 任务资产是否已过期清理 |
+| `assets` | 对象 | 资产名称到相对 URL 的映射，未完成或过期时为空 |
+| `error` | 对象或 `null` | 失败时包含 `code` 和 `message` 字符串 |
+| `expired` | 布尔值 | 资产是否已经过期清理 |
 
-处理中示例：
+运行中的 `stage` 可能为 `starting`、`loading_model`、`preprocessing`、`inference_and_preview`、`exporting`、`validating`。终态的 `stage` 为 `null`。
 
-```json
-{
-  "job_id": "0123456789abcdef0123456789abcdef",
-  "status": "running",
-  "stage": "loading_model",
-  "created_at": 1760000000.0,
-  "updated_at": 1760000001.0,
-  "model": "flashworld",
-  "assets": {},
-  "error": null,
-  "expired": false
-}
-```
-
-完成示例：
+完成响应示例：
 
 ```json
 {
@@ -164,21 +199,55 @@ FlashWorld 支持以下 multipart 字段：
 }
 ```
 
-实际资产清单还可能包含 `preview`、`input`、`view_start`、`view_input` 和 `view_end`。当前前端只使用 `assets.spz`。前端识别 `starting`、`loading_model`、`preprocessing`、`inference_and_preview`、`exporting`、`validating` 阶段，其他运行阶段显示「正在生成」。
+根据任务结果，还可能返回 `preview`、`input`、`view_start`、`view_input`、`view_end`。`assets.spz` 是当前交互式查看器需要的场景地址。
 
-失败响应仍为 HTTP 200，`status` 为 `failed`，`error` 包含错误码与消息。任务默认超时 1800 秒，包含模型加载和导出。停止前端轮询不会取消后端任务。
+任务执行失败时，查询仍返回 HTTP 200，`status` 为 `failed`，`error` 非空。未知任务或非法 ID 返回 404。默认任务时限为 1800 秒，包含模型加载和导出。当前服务不提供取消任务接口。
 
-## GET /api/assets/{job_id}/{filename}
+---
 
-**状态：FlashWorld 的 `asset()` 已实现，Vite 开发代理已提供。** 当前 `downloadScene(jobId, assetPath, signal)` 只使用完成响应中的 SPZ 路径，成功后将响应读取为 `Blob`，传给 Spark。
+## 5. 下载任务资产
 
-应用服务端需要转发队友服务的身份认证和资产字节。SPZ、PLY 使用 `application/octet-stream`，JSON 使用 `application/json`，MP4 使用 `video/mp4`，PNG 使用 `image/png`。远端支持 HTTP Range，资产默认可能在 7 天后或达到清理阈值时过期，过期返回 410。建议代理保留响应状态、内容类型与 Range 相关头，以便调用方正确处理。
+### `GET /api/assets/{job_id}/{filename}`
 
-SPZ 是当前前端展示格式，队友后端导出 SPZ v3。`viewer.js` 使用 Spark 加载，真实数据的方向、相机视角和浏览性能尚待验证。
+**功能**：下载指定已完成任务的结果文件。
 
-## GET /api/health
+**当前状态**：已实现，处理函数为 `asset()`。
 
-**状态：FlashWorld 已实现，当前前端未调用。** 远端该接口公开，可用于检查 HTTP、调度线程、模型与队列状态：
+### 输入
+
+请求头包含 `X-API-Key`。`job_id` 和 `filename` 从任务查询响应的 `assets` 地址取得。可选请求头 `Range` 用于请求文件的字节范围。无需请求体。
+
+### 输出
+
+成功时返回文件二进制，完整下载为 HTTP 200，支持的范围请求可返回 HTTP 206。常见类型如下：
+
+| 资产 | 文件类型 | `Content-Type` |
+| --- | --- | --- |
+| `scene.spz` | SPZ v3 高斯场景 | `application/octet-stream` |
+| `scene.ply` | Gaussian PLY | `application/octet-stream` |
+| `metadata.json` | 生成参数与场景元数据 | `application/json` |
+| `preview.mp4` | 预览视频 | `video/mp4` |
+| 输入图及视角预览 | PNG | `image/png` |
+
+只允许下载任务结果清单内的指定资产。默认超过 7 天或达到清理阈值时，终态资产可能过期。任务不存在、未完成或文件不可访问时返回 404，资产过期返回 410。
+
+---
+
+## 6. 查询服务健康状态
+
+### `GET /api/health`
+
+**功能**：查询 HTTP 服务、任务调度器、GPU Worker、模型和队列状态。
+
+**当前状态**：已实现，处理函数为 `health()`。
+
+### 输入
+
+无需认证和请求体。
+
+### 输出
+
+服务可响应时返回 HTTP 200 和 JSON：
 
 ```json
 {
@@ -190,21 +259,28 @@ SPZ 是当前前端展示格式，队友后端导出 SPZ v3。`viewer.js` 使用
 }
 ```
 
-HTTP 200 表明健康接口可访问。首次任务之前模型可能尚未加载，`model_ready: false` 可以出现在服务在线时。
+`model_ready` 表示模型是否已由存活的 Worker 加载。`worker` 表示 Worker 状态，`supervisor_alive` 表示调度线程是否存活，`queue` 分别给出等待数、运行数和等待队列容量。首次任务之前模型可能尚未加载。
 
-## 错误和前端状态
+## HTTP 错误状态
 
-| HTTP 状态 | FlashWorld 语义 |
+| 状态 | 含义 |
 | --- | --- |
 | 400 | 请求头或 multipart 格式错误 |
-| 401 | 密钥缺失或错误 |
-| 404 | 任务或资产不存在、路径不合法、资产尚未完成 |
+| 401 | API Key 缺失或错误 |
+| 404 | 任务或资产不存在、路径不合法或资产尚未完成 |
 | 410 | 资产已过期 |
-| 413 | 上传过大 |
+| 413 | 上传体超过限制 |
 | 415 | 图片 MIME 或实际格式不支持 |
-| 422 | 图片损坏、尺寸不符合要求或参数不合法 |
-| 429 | 队列已满，远端提供 `Retry-After: 30` |
-| 503 | 调度线程不可用 |
-| 507 | 可用磁盘不足 |
+| 422 | 必填字段缺失、图片损坏、尺寸或参数不合法 |
+| 429 | 等待队列已满 |
+| 501 | 图片预处理或写实化功能尚未实现 |
+| 503 | 任务调度线程不可用 |
+| 507 | 可用磁盘容量不足 |
 
-`runSceneBranch()` 遇到异常时抛给 `startGeneration()` 的分支包装函数。页面单独标记对应分支失败并显示错误，另一条分支可以继续。当前前端不会自动重试或恢复先前的任务，也不会发出取消任务请求。
+预处理和写实化的具体校验和错误处理待其服务实现，当前占位路由的可观察行为是认证、必填文件字段校验和 501 响应。其他错误码以对应已实现路由的行为为准。
+
+## 调用流程与部署
+
+原画分支依次调用预处理、提交 3D 任务、查询任务和下载 SPZ。写实分支先调用写实化，再使用相同流程。预处理和写实化的成功输出为图片二进制，任务接口的数据为 JSON，资产下载输出为文件二进制。
+
+本地开发时 Vite 将同源 `/api` 请求转发到后端，并在服务端附加 API Key。正式部署仍需提供同源服务端或反向代理。配置和启动步骤见 [README](README.md#前端安装运行与联调)。前端的具体函数和页面行为在 README 的调用树中说明。
