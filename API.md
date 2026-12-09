@@ -201,6 +201,19 @@ Content-Type: application/json
 
 根据任务结果，还可能返回 `preview`、`input`、`view_start`、`view_input`、`view_end`。`assets.spz` 是当前交互式查看器需要的场景地址。
 
+查看器同时 GET `assets.metadata`，经同一个同源代理鉴权。两种资产只接受当前任务目录下的普通相对文件路径，拒绝外部 URL、目录穿越、查询参数和重定向。浏览器不持有或发送 `X-API-Key`；密钥由 Vite 代理注入。
+
+相机元数据字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `camera.generation_input_c2w_exported` | 按行存储的 4×4 C2W，已对应导出 GS；OpenGL 局部 +X 向右、+Y 向上、-Z 向前 |
+| `camera.generation_input_intrinsics_pixels` | 按行存储的 3×3 像素内参 K |
+| `parameters.resolution` | `[帧数, 高度, 宽度]`，内参对应的生成尺寸 |
+| `preprocessing.output_size` | `[宽度, 高度]`，缺少生成尺寸时使用 |
+
+前端不再次应用 `normalization_scale`。元数据读取失败或内容无效不会阻止 SPZ 查看，而是显示估计视角的说明。相机元数据与 SPZ 作为同一分支的结果保存，重置只恢复该分支的初始相机。
+
 任务执行失败时，查询仍返回 HTTP 200，`status` 为 `failed`，`error` 非空。未知任务或非法 ID 返回 404。默认任务时限为 1800 秒，包含模型加载和导出。当前服务不提供取消任务接口。
 
 ---

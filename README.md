@@ -11,7 +11,7 @@
 | 写实化服务 `/api/realistic` | 后端路由已预留，返回 501，大模型接入待实现 |
 | 应用服务端 | 正式部署的应用服务端待实现；Vite 开发代理可转发并注入密钥 |
 | FlashWorld 服务 | `backend/` 已实现任务提交、队列、生成和资产下载；GPU 服务器当前状态未核实 |
-| SPZ 浏览 | Three.js 和 Spark 查看器已实现，尚需用实际产物验证初始视角和交互 |
+| SPZ 浏览 | Three.js / Spark 查看器使用后端相机元数据，支持鼠标、键盘、触控和小幅横移演示；已用两条既有任务资产联调 |
 
 当前点击生成时，原画分支会请求待实现的预处理接口，写实分支会请求待实现的写实化接口。完整链路需要上述服务接通后联调。原画直接输入 FlashWorld 的效果也需要实测。
 
@@ -30,7 +30,8 @@ project/
 │       ├── style.css            # 页面样式
 │       ├── main.js              # 用户交互、分支流程与状态
 │       ├── api.js               # 同源 HTTP 接口封装
-│       └── viewer.js            # SPZ 场景加载与相机交互
+│       ├── viewer.js            # SPZ 场景加载与相机交互
+│       └── viewer-camera.js     # C2W、内参投影、主体采样和横移数学
 └── backend/                     # 队友的独立 Git 仓库，FlashWorld 服务
     ├── backend/api/             # FastAPI 路由、认证与数据结构
     ├── backend/services/        # 任务管理、GPU Worker 与模型适配
@@ -87,8 +88,8 @@ FlashWorld 的安装、启动及公网访问方式见 [后端部署文档](../ba
     │   │   └── POST /api/generate → job_id [开发代理已提供]
     │   ├── api.js → getJobStatus() → request()
     │   │   └── GET /api/jobs/{job_id} → 状态及资产路径 [开发代理已提供]
-    │   └── api.js → downloadScene() → request()
-    │       └── GET /api/assets/{job_id}/scene.spz → Blob [开发代理已提供]
+    │   └── api.js → downloadSceneAssets() → downloadScene() / getSceneMetadata()
+    │       └── GET /api/assets/{job_id}/scene.spz 与 metadata.json → 分支资产 [开发代理已提供]
     └── 写实分支
         ├── api.js → generateRealisticImage() → postImage() → request()
         │   └── POST /api/realistic → 后端占位路由返回 501 [生图待实现]
@@ -110,9 +111,9 @@ Vite 开发代理将请求转发到队友的 FlashWorld 服务
                         └── 验证资产，返回结果 → 任务状态 completed
 
 前端获取 completed 和 assets.spz
-└── runSceneBranch() → downloadScene() → 保存 Blob
+└── runSceneBranch() → downloadSceneAssets() → 保存 Blob 与对应 metadata
     └── switchScene(name) → 首次加载 viewer.js → initViewer(container)
-        └── viewer.loadScene(blob) → Spark SplatMesh → Three.js 画布
+        └── viewer.loadScene(blob, metadata) → Spark SplatMesh → Three.js 画布
             ├── resetCamera() → 重置视角
             ├── resizeViewer() → 随容器变化调整画布
             └── disposeScene() → 切换时释放旧场景
@@ -134,7 +135,7 @@ Vite 开发代理将请求转发到队友的 FlashWorld 服务
 
 `runSceneBranch(source, name, signal)` 先调用 `preprocessImage()`，再调用 `submitScene()`。图片服务预计接收 multipart 字段 `image` 并直接返回图片二进制。`submitScene()` 接收队友后端的任务响应并保存 `job_id`。
 
-前端每约两秒调用 `getJobStatus(jobId)`。`queued` 显示排队，`running` 按后端 `stage` 显示阶段，`failed` 显示错误，`completed` 后通过 `downloadScene()` 下载 `assets.spz`。下载值为 `Blob`，保存在对应的分支对象中。两条分支可以各自完成或失败，GPU 任务在后端单 Worker 中排队。
+前端每约两秒调用 `getJobStatus(jobId)`。`queued` 显示排队，`running` 按后端 `stage` 显示阶段，`failed` 显示错误，`completed` 后通过 `downloadSceneAssets()` 下载 `assets.spz` 和 `assets.metadata`，将场景 Blob 与相机元数据保存为对应分支的一组结果。两条分支可以各自完成或失败，GPU 任务在后端单 Worker 中排队。
 
 ### 4. FlashWorld 服务
 
@@ -144,7 +145,51 @@ FastAPI 路由接收图片，经 `normalize_image()` 验证后调用 `JobManager
 
 ### 5. 浏览场景
 
-`switchScene(name)` 根据当前标签选择分支，首次需要显示场景时动态加载 `viewer.js`，创建查看器并调用 `loadScene(blob)`。查看器用 Spark 加载高斯场景，用 Three.js 和 OrbitControls 绘制与交互。切换时 `disposeScene()` 释放旧场景。当前相机使用固定初始位置，尚未读取后端相机元数据。
+`switchScene(name)` 根据当前标签选择分支，首次需要显示场景时动态加载 `viewer.js`。任务完成后，`downloadSceneAssets()` 通过同源代理分别 GET `assets.spz` 和 `assets.metadata`，将 Blob、metadata 和回退提示一起保存到对应分支。切换时调用 `loadScene(blob, metadata, metadataWarning)`；新操作立即使旧加载失效。
+
+查看器使用 `camera.generation_input_c2w_exported` 的按行矩阵设置 OpenGL 相机位姿，使用 `generation_input_intrinsics_pixels` 和 `parameters.resolution`（缺省时使用 `preprocessing.output_size`）设置投影。窗口改变时扩展虚拟成像区域以完整容纳原始图像，保持像素比例、焦距和主点关系。不会重复应用 `normalization_scale`，也不会修改高斯的位置、缩放或场景变换。
+
+加载时最多读取 8192 个均匀分布的高斯样本，过滤透明度小于 0.1 的点，再用中位数和距离分位数抑制离群点，估计主体深度与移动速度。初始目标沿生成相机前向设置，保留后端朝向。元数据缺失、无效、返回错误或读取超时（15 秒）时仍加载场景并显示回退说明。重置恢复当前分支的初始视角。
+
+### 查看器操作
+
+| 输入 | 操作 |
+| --- | --- |
+| 左键拖动 | 旋转 |
+| 滚轮 | 拉近、拉远 |
+| 右键拖动 / Shift+左键拖动 | 平移 |
+| 点击画布或 Tab 聚焦后，W / S、A / D | 沿当前相机前后、左右移动 |
+| 聚焦后，Q / E | 沿当前相机上下方向下降、上升 |
+| Tab / 点击其他区域 | 离开画布，停止按键移动 |
+| 单指拖动 / 双指移动、捏合 | 旋转 / 平移、缩放 |
+| 左右横移演示 | 从当前分支初始视角出发，按 6 秒周期沿相机局部横轴移动 |
+| 重置视角 | 停止演示并恢复当前分支初始相机 |
+
+横移幅度是初始视野在主体深度处宽度的 2.5%，两分支使用相同规则。相机与目标同步平移、朝向保持不变；鼠标、滚轮、触控或移动按键可立即接管。加载中与无场景时按钮禁用。失焦、切换、重置和卸载会清理按键、旧交互及动画状态。
+
+原事件问题的复现结果：OrbitControls 在裸露画布上能正常旋转，覆盖其上的提示条却会接收拖动和右键事件。提示条与空态现使用 `pointer-events: none`，并明确画布层级；右键菜单只在画布内禁用。
+
+### 测试与只读联调
+
+```powershell
+Set-Location E:\Image-Processing-Frontend
+npm.cmd test
+npm.cmd run build
+npm.cmd run test:browser
+```
+
+浏览器测试默认使用已安装的 Chrome；仅安装 Edge 时，可先执行 `$env:PLAYWRIGHT_CHANNEL = 'msedge'`。测试采用真实 WebGL 渲染；无硬件加速的环境可设置 `$env:PLAYWRIGHT_SOFTWARE_RENDERING = '1'`，但大资产在软件渲染下可能很慢。测试不调用 `/api/realistic` 或 `/api/generate`，任何意外的非 GET API 请求都会失败。
+
+基础浏览器用例使用明确生成的微型 SPZ 夹具，覆盖鼠标、键盘、焦点、触控、非单位相机、resize、分支切换、缺失元数据和横移清理。测试适配器只在 Playwright 路由中附加，不向产品暴露测试全局变量。上传选择和预览也会检查；计费生成流程不在此次执行范围内。
+
+复用已有任务时，先在另一个 PowerShell 窗口运行 `npm.cmd run dev`，再传入当前有效任务 ID（工具只通过本机 5173 代理发送 GET）：
+
+```powershell
+node scripts/fetch-viewer-assets.mjs --original <原画任务ID> --realistic <写实任务ID>
+npm.cmd run test:browser
+```
+
+下载资产保存在 Git 忽略的 `.local-test-assets/`；资产过期或读取失败时工具报错，不会重新生成。已有本地双分支资产时额外执行真实 SPZ 加载测试，否则该项明确跳过。截图和失败追踪保存在 Git 忽略的 `test-results/`。
 
 ## 服务边界
 

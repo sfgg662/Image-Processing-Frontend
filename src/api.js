@@ -5,7 +5,8 @@ async function request(path, options = {}) {
   let response;
   try {
     response = await fetch(path, options);
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted || error.name === 'AbortError') throw error;
     throw new Error('无法连接应用服务，请检查服务是否启动');
   }
   if (!response.ok) {
@@ -57,7 +58,37 @@ export async function getJobStatus(jobId, signal) {
 
 /** 下载当前任务的相对资产路径。输入 jobId、路径和取消信号，返回场景文件的 Promise<Blob>。 */
 export async function downloadScene(jobId, assetPath, signal) {
+  return (await request(validateAssetPath(jobId, assetPath), { signal, redirect: 'error' })).blob();
+}
+
+// Accept only a plain asset filename under this job; reject external URLs, encoded traversal,
+// slashes, queries and redirects before they can escape the authenticated same-origin proxy.
+export function validateAssetPath(jobId, assetPath) {
+  if (typeof jobId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(jobId)) throw new Error('任务编号无效');
   const prefix = `/api/assets/${encodeURIComponent(jobId)}/`;
-  if (!assetPath?.startsWith(prefix) || assetPath.includes('..')) throw new Error('场景文件地址无效');
-  return (await request(assetPath, { signal })).blob();
+  if (typeof assetPath !== 'string' || !assetPath.startsWith(prefix)
+    || !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(assetPath.slice(prefix.length))) throw new Error('资产地址无效');
+  return assetPath;
+}
+
+export async function getSceneMetadata(jobId, assetPath, signal) {
+  const timeout = AbortSignal.timeout(15000);
+  const metadataSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  return (await request(validateAssetPath(jobId, assetPath), { signal: metadataSignal, redirect: 'error' })).json();
+}
+
+/** Fetch the scene and its own camera as one branch result. Metadata failure is non-fatal. */
+export async function downloadSceneAssets(jobId, assets, signal) {
+  let metadataWarning = '';
+  const metadataRequest = assets.metadata
+    ? getSceneMetadata(jobId, assets.metadata, signal).catch((error) => {
+      if (signal?.aborted) throw error;
+      metadataWarning = '相机元数据读取失败，已使用回退视角';
+      return null;
+    })
+    : Promise.resolve(null);
+  if (!assets.metadata) metadataWarning = '此场景未提供相机元数据，已使用回退视角';
+  const [scene, metadata] = await Promise.all([downloadScene(jobId, assets.spz, signal), metadataRequest]);
+  signal?.throwIfAborted();
+  return { scene, metadata, metadataWarning };
 }
