@@ -1,5 +1,5 @@
 import './style.css';
-import { preprocessImage, generateRealisticImage, submitScene, getJobStatus, downloadScene } from './api.js';
+import { preprocessImage, generateRealisticImage, submitScene, getJobStatus, downloadSceneAssets } from './api.js';
 
 const $ = (selector) => document.querySelector(selector);
 const input = $('#image-input');
@@ -10,6 +10,9 @@ const sceneEmpty = $('#scene-empty');
 const sceneMessage = $('#scene-message');
 const canvasContainer = $('#canvas-container');
 const resetButton = $('#reset-camera');
+const demoButton = $('#lateral-demo');
+const demoStatus = $('#demo-status');
+const cameraNotice = $('#camera-notice');
 const viewerLabel = $('#viewer-label');
 const tabs = [...document.querySelectorAll('.tab')];
 const branches = { original: {}, realistic: {} };
@@ -31,18 +34,24 @@ function updateBranchStatus(name, status, detail) {
 
 /** 显示场景空状态。输入提示文字和底部状态，无返回值。 */
 function setEmpty(message, status = '等待生成场景') {
+  viewer?.stopDemo();
   sceneEmpty.hidden = false;
   canvasContainer.classList.remove('visible');
   viewerLabel.hidden = true;
   resetButton.disabled = true;
+  demoButton.disabled = true;
+  cameraNotice.hidden = true;
   sceneMessage.textContent = message;
   $('#viewer-status').textContent = status;
 }
 
 /** 切换原画或写实场景。输入分支名，异步加载其 Blob 并更新视窗，返回 Promise<void>。 */
 async function switchScene(name) {
+  if (!Object.hasOwn(branches, name)) return;
   activeBranch = name;
   const version = ++selectionVersion;
+  // Invalidate an old load immediately, even while a dynamic import is pending.
+  viewer?.disposeScene();
   tabs.forEach((tab) => {
     const selected = tab.dataset.branch === name;
     tab.classList.toggle('active', selected);
@@ -50,7 +59,6 @@ async function switchScene(name) {
   });
   const branch = branches[name];
   if (!branch.scene) {
-    viewer?.disposeScene();
     setEmpty(branch.status === 'failed' ? '场景生成未完成，请查看左侧提示' : '生成完成后，在这里探索场景', branch.status === 'failed' ? '生成失败' : '等待生成场景');
     return;
   }
@@ -59,14 +67,24 @@ async function switchScene(name) {
     if (!viewer) {
       const { initViewer } = await import('./viewer.js');
       if (version !== selectionVersion) return;
-      viewer = initViewer(canvasContainer);
+      viewer = initViewer(canvasContainer, { onStateChange: ({ ready, playing }) => {
+        demoButton.disabled = !ready;
+        resetButton.disabled = !ready;
+        demoButton.textContent = playing ? '停止横移' : '左右横移演示';
+        demoButton.setAttribute('aria-pressed', String(playing));
+        demoStatus.textContent = playing ? '播放中 · 小幅左右横移' : '演示已停止';
+      } });
     }
-    if (!await viewer.loadScene(branch.scene) || version !== selectionVersion) return;
+    if (!await viewer.loadScene(branch.scene, branch.metadata, branch.metadataWarning) || version !== selectionVersion) return;
     sceneEmpty.hidden = true;
     canvasContainer.classList.add('visible');
     viewer.resizeViewer();
     viewerLabel.hidden = false;
     resetButton.disabled = false;
+    demoButton.disabled = false;
+    const { warning } = viewer.getViewState();
+    cameraNotice.textContent = warning;
+    cameraNotice.hidden = !warning;
     $('#viewer-status').textContent = name === 'original' ? '正在查看原画场景' : '正在查看写实场景';
   } catch {
     if (version === selectionVersion) setEmpty('场景加载失败，请重新选择场景', '加载失败');
@@ -120,17 +138,22 @@ const stageNames = {
 async function runSceneBranch(source, name, signal) {
   updateBranchStatus(name, 'running', '正在预处理图片');
   const processed = await preprocessImage(source, signal);
+  signal.throwIfAborted();
   updateBranchStatus(name, 'running', '正在提交任务');
   const job = await submitScene(processed, signal);
+  signal.throwIfAborted();
   if (!job.job_id) throw new Error('服务未返回任务编号');
   branches[name].jobId = job.job_id;
   while (!signal.aborted) {
     const result = await getJobStatus(job.job_id, signal);
+    signal.throwIfAborted();
     if (result.status === 'failed') throw new Error(result.error?.message || '场景生成失败');
     if (result.status === 'completed') {
       if (result.expired || !result.assets?.spz) throw new Error('场景文件不可用或已过期');
       updateBranchStatus(name, 'running', '正在下载场景');
-      branches[name].scene = await downloadScene(job.job_id, result.assets.spz, signal);
+      const assets = await downloadSceneAssets(job.job_id, result.assets, signal);
+      signal.throwIfAborted();
+      Object.assign(branches[name], assets);
       updateBranchStatus(name, 'completed', '场景已生成');
       if (activeBranch === name) await switchScene(name);
       return;
@@ -184,6 +207,12 @@ input.addEventListener('change', () => handleImageSelect(input.files[0]));
 generate.addEventListener('click', startGeneration);
 tabs.forEach((tab) => tab.addEventListener('click', () => switchScene(tab.dataset.branch)));
 resetButton.addEventListener('click', () => viewer?.resetCamera());
+demoButton.addEventListener('click', () => {
+  if (viewer?.getViewState().playing) viewer.stopDemo();
+  else viewer?.startDemo();
+});
+window.addEventListener('pagehide', () => { selectionVersion += 1; controller?.abort(); viewer?.dispose(); viewer = null; });
+window.addEventListener('pageshow', (event) => { if (event.persisted) switchScene(activeBranch); });
 ['dragenter', 'dragover'].forEach((event) => dropZone.addEventListener(event, (e) => { e.preventDefault(); dropZone.classList.add('dragging'); }));
 ['dragleave', 'drop'].forEach((event) => dropZone.addEventListener(event, (e) => { e.preventDefault(); dropZone.classList.remove('dragging'); }));
 dropZone.addEventListener('drop', (event) => handleImageSelect(event.dataTransfer.files[0]));

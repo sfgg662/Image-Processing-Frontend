@@ -1,5 +1,20 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Noto+Serif+SC:wght@400;500;600;700&display=swap');
 
+/* The canvas owns interaction; labels and the empty illustration never intercept gestures. */
+.canvas-container { z-index: 1; pointer-events: none; }
+.canvas-container.visible { pointer-events: auto; }
+.canvas-container canvas { touch-action: none; }
+.canvas-container canvas:focus-visible { outline: 3px solid #83aa96; outline-offset: -3px; }
+.empty-scene { z-index: 2; pointer-events: none; }
+.viewer-label { z-index: 3; pointer-events: none; user-select: none; max-width: calc(100% - 32px); line-height: 1.7; }
+.viewer-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.demo-button { padding: 8px 12px; border: 1px solid #9ab3a2; background: #f1f6ee; color: #365847; cursor: pointer; font-size: 12px; }
+.demo-button[aria-pressed=true] { background: #345f4d; color: white; }
+.demo-button:disabled { opacity: .45; cursor: not-allowed; }
+.demo-status { margin-top: 9px; font-size: 11px; color: #6d8272; }
+.camera-notice { margin: 12px 0 0; font-size: 12px; color: #876b3d; line-height: 1.6; }
+@media(max-width:600px) { .scene-panel .scene-footer { align-items: flex-start; gap: 12px; flex-direction: column; } .viewer-label { font-size: 10px; } }
+
 .brand .brand-mark { position: relative; overflow: hidden; background: transparent; }
 .brand .brand-mark img { position: absolute; top: 50%; left: 50%; width: 94px; height: 94px; max-width: none; object-fit: contain; transform: translate(-50%, -50%); }
 .topbar { position: sticky; top: 0; z-index: 10; }

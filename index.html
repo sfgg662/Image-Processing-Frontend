@@ -35,8 +35,10 @@
         </aside>
         <section class="panel scene-panel" aria-labelledby="scene-title">
           <div class="scene-header"><div><p class="overline">SCENE VIEWER</p><h2 id="scene-title">场景预览</h2></div><div class="tabs" role="tablist" aria-label="选择场景"><button class="tab active" type="button" role="tab" aria-selected="true" data-branch="original">原画场景</button><button class="tab" type="button" role="tab" aria-selected="false" data-branch="realistic">写实场景</button></div></div>
-          <div class="viewport" id="viewport"><div id="canvas-container" class="canvas-container"></div><div class="empty-scene" id="scene-empty"><div class="empty-art" aria-hidden="true"><span class="sun"></span><span class="mountain mountain-back"></span><span class="mountain mountain-front"></span><span class="water-line"></span></div><p class="empty-title">一幅画，一个新世界</p><p id="scene-message">上传山水画，生成后在这里探索场景</p></div><div class="viewer-label" id="viewer-label" hidden>拖动旋转 <span>·</span> 滚轮缩放 <span>·</span> 右键平移</div></div>
-          <div class="scene-footer"><div><span class="footer-dot"></span><span id="viewer-status">等待生成场景</span></div><button id="reset-camera" class="reset-button" disabled>↺ <span>重置视角</span></button></div>
+          <div class="viewport" id="viewport"><div id="canvas-container" class="canvas-container"></div><div class="empty-scene" id="scene-empty"><div class="empty-art" aria-hidden="true"><span class="sun"></span><span class="mountain mountain-back"></span><span class="mountain mountain-front"></span><span class="water-line"></span></div><p class="empty-title">一幅画，一个新世界</p><p id="scene-message">上传山水画，生成后在这里探索场景</p></div><div class="viewer-label" id="viewer-label" hidden><div>左键旋转 · 滚轮远近 · 右键 / Shift+左键平移</div><div>点击画布后 WASD 移动 · Q 下降 / E 上升 · Tab 离开</div><div>触控：单指旋转 · 双指缩放和平移</div></div></div>
+          <p id="camera-notice" class="camera-notice" role="status" hidden></p>
+          <div class="scene-footer"><div><span class="footer-dot"></span><span id="viewer-status">等待生成场景</span></div><div class="viewer-actions"><button id="lateral-demo" type="button" class="demo-button" aria-pressed="false" disabled>左右横移演示</button><button id="reset-camera" type="button" class="reset-button" disabled>↺ <span>重置视角</span></button></div></div>
+          <div id="demo-status" class="demo-status" role="status">演示已停止</div>
         </section>
       </div>
     </main>
