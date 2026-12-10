@@ -20,6 +20,9 @@ export default defineConfig(({ mode }) => {
               if (apiKey) proxyRequest.setHeader('X-API-Key', apiKey);
             });
           },
+          headers: {
+            'ngrok-skip-browser-warning': '1',
+          },
         },
       },
     },
