@@ -1,5 +1,7 @@
 # 查询恢复、下载续传与 Spark 性能验收
 
+后续界面调整：任务 ID 输入表单及分支内读取按钮已移除，改为单个“重新下载”按钮，仅在当前分支读取中断或失败且没有完整资产时启用。session/URL 仍用于当前任务刷新恢复和诊断。下文保留首次完整性能验收记录。
+
 日期：2026-12-12。任务依据：[FRONTEND_CODEX_PROMPT.md](https://github.com/jsw24000/image_processing_final_project/blob/main/docs/FRONTEND_CODEX_PROMPT.md)，读取到的文件 SHA 为 `531ac4a175f1854a092b748c19eea0740c8daa8f`。
 
 本地开始于 `jsw` 分支、工作区干净；保留本地实际代码，没有按参考提交覆盖。所有新增代码保留在本地工作区，没有提交、push、合并或发布。真实 API 调用限定为现有任务的 GET；没有调用写实化、预处理或提交生成。私有后端入口和 API Key 没有进入本报告。

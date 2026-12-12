@@ -40,7 +40,7 @@ try {
   if (job) {
     await page.route('**/src/main.js', async (route) => {
       const response = await route.fetch();
-      await route.fulfill({ response, body: `${await response.text()}\nexport { viewer, branches };` });
+      await route.fulfill({ response, body: `${await response.text()}\nexport { viewer, branches, restoreJobs };` });
     });
     await page.route('**/src/viewer.js', async (route) => {
       const response = await route.fetch();
@@ -106,8 +106,7 @@ try {
   }
   await measure('initial', 'realistic');
   if (compareJob) {
-    await page.locator('#original-job').fill(compareJob);
-    await page.locator('#restore-jobs button').click();
+    await page.evaluate(({ original, realistic }) => __profileApp.restoreJobs({ original, realistic }), { original: compareJob, realistic: job });
     await page.waitForFunction(() => __profileApp.viewer?.getViewState().ready && __profileApp.branches.original?.scene && document.querySelector('[data-branch="original"]').getAttribute('aria-selected') === 'true', null, { timeout: 300000 });
     await measure('large', 'original');
     await page.locator('[data-branch="realistic"]').click();

@@ -14,6 +14,8 @@ const canvasContainer = $('#canvas-container');
 const resetButton = $('#reset-camera');
 const demoButton = $('#lateral-demo');
 const demoStatus = $('#demo-status');
+const retryDownload = $('#retry-download');
+const downloadMessage = $('#download-message');
 const cameraNotice = $('#camera-notice');
 const viewerLabel = $('#viewer-label');
 const tabs = [...document.querySelectorAll('.tab')];
@@ -33,14 +35,21 @@ const stageNames = {
   gaussian_reconstruction: '正在重建高斯场景', exporting: '正在导出场景', validating: '正在检查结果',
 };
 
+function canRetryDownload(branch) {
+  return Boolean(branch?.jobId && !branch.reading && !branch.scene && ['interrupted', 'unavailable'].includes(branch.status));
+}
+
+function updateRetryDownload() {
+  retryDownload.disabled = !canRetryDownload(branches[activeBranch]);
+  retryDownload.title = activeBranch === 'original' ? '重新下载当前原画场景' : '重新下载当前写实场景';
+}
+
 function updateBranchStatus(name, status, detail) {
   branches[name].status = status;
   const element = $(`#${name}-branch`);
   element.dataset.status = status;
   element.querySelector('.branch-detail').textContent = detail;
-  const button = element.querySelector('.read-job');
-  button.disabled = !branches[name].jobId;
-  button.textContent = branches[name].reading ? '暂停读取' : '继续读取';
+  updateRetryDownload();
   if (activeBranch === name && !branches[name].scene) {
     sceneMessage.textContent = detail;
     $('#viewer-status').textContent = { failed: '后台生成失败', interrupted: '连接中断 / 已暂停，可恢复', unavailable: '任务读取未完成' }[status] || detail;
@@ -77,6 +86,7 @@ function setEmpty(message, status = '等待生成场景') {
 async function switchScene(name) {
   if (!Object.hasOwn(branches, name)) return;
   activeBranch = name;
+  updateRetryDownload();
   const version = ++selectionVersion;
   viewer?.disposeScene();
   tabs.forEach((tab) => {
@@ -86,9 +96,9 @@ async function switchScene(name) {
   });
   const branch = branches[name];
   if (!branch.scene) {
-    const messages = { failed: '后台明确返回生成失败，请查看左侧说明', interrupted: '读取已中断，点击继续读取可恢复原任务', unavailable: '任务或资产暂不可用，请检查任务 ID 与左侧说明' };
-    setEmpty(messages[branch.status] || '已有任务可在左侧恢复；生成完成后在这里探索场景',
-      { failed: '后台生成失败', interrupted: '连接中断 / 已暂停，可恢复', unavailable: '任务读取未完成' }[branch.status] || '等待生成或恢复任务');
+    const messages = { failed: '后台生成失败，请查看左侧状态', interrupted: '下载已中断，可点击重新下载', unavailable: '任务或资产暂不可用，请查看左侧状态' };
+    setEmpty(messages[branch.status] || '生成完成后，在这里探索场景',
+      { failed: '后台生成失败', interrupted: '连接中断，可重新下载', unavailable: '任务读取未完成' }[branch.status] || '等待生成场景');
     return;
   }
   setEmpty('正在解码 SPZ，请稍候', '正在解码');
@@ -145,7 +155,7 @@ function resetResults() {
   for (const name of branchNames) {
     $(`#${name}-branch progress`).hidden = true;
     $(`#${name}-branch .transfer-detail`).textContent = '';
-    updateBranchStatus(name, 'idle', image ? '准备就绪' : '等待上传图片或恢复任务');
+    updateBranchStatus(name, 'idle', image ? '准备就绪' : '等待生成');
   }
   void switchScene('original');
 }
@@ -172,8 +182,7 @@ function handleImageSelect(file) {
 
 function rememberJob(name, id) {
   branches[name].jobId = validateJobId(id);
-  $(`#${name}-job`).value = id;
-  if (!saveJob(storage, name, id)) $('#recovery-message').textContent = '浏览器存储不可用，请保留任务 ID；本页仍可继续读取。';
+  if (!saveJob(storage, name, id)) downloadMessage.textContent = '浏览器无法保存当前任务';
   const url = new URL(location.href);
   if (branchNames.some((branch) => url.searchParams.has(`${branch}_job`))) {
     url.searchParams.set(`${name}_job`, id);
@@ -218,9 +227,9 @@ async function readBranch(name, jobId, parentSignal) {
   } catch (error) {
     if (branches[name] !== branch) return;
     branch.reading = false;
-    if (signal.aborted) updateBranchStatus(name, 'interrupted', '已暂停读取；后台任务继续，可续传本页已下载数据');
+    if (signal.aborted) updateBranchStatus(name, 'interrupted', '下载已中断，可重新下载');
     else if (error.code === 'BACKEND_FAILED') updateBranchStatus(name, 'failed', `后台生成失败：${error.message}`);
-    else updateBranchStatus(name, error.retryable ? 'interrupted' : 'unavailable', `${error.message}；任务 ID 已保留，可继续读取`);
+    else updateBranchStatus(name, error.retryable ? 'interrupted' : 'unavailable', error.message);
     if (activeBranch === name && !branch.scene) void switchScene(name);
   } finally {
     if (branches[name] === branch) { branch.reading = false; updateBranchStatus(name, branch.status, $(`#${name}-branch .branch-detail`).textContent); }
@@ -229,13 +238,13 @@ async function readBranch(name, jobId, parentSignal) {
 
 async function restoreJobs(jobs) {
   for (const id of Object.values(jobs)) validateJobId(id);
-  if (!Object.keys(jobs).length) { $('#recovery-message').textContent = '请输入至少一个已有任务 ID。'; return; }
+  if (!Object.keys(jobs).length) return;
   // Stop any old upload/realistic/generation continuation before starting this GET-only operation.
   controller?.abort();
   controller = null;
   generate.disabled = !image;
   generate.querySelector('span').textContent = '生成场景';
-  $('#recovery-message').textContent = '';
+  downloadMessage.textContent = '';
   const url = new URL(location.href);
   for (const name of branchNames) {
     if (jobs[name]) url.searchParams.set(`${name}_job`, jobs[name]);
@@ -292,15 +301,11 @@ generate.addEventListener('click', startGeneration);
 tabs.forEach((tab) => tab.addEventListener('click', () => switchScene(tab.dataset.branch)));
 resetButton.addEventListener('click', () => viewer?.resetCamera());
 demoButton.addEventListener('click', () => viewer?.getViewState().playing ? viewer.stopDemo() : viewer?.startDemo());
-$('#restore-jobs').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const jobs = {};
-  for (const name of branchNames) if ($(`#${name}-job`).value.trim()) jobs[name] = $(`#${name}-job`).value.trim();
-  void restoreJobs(jobs).catch((error) => { $('#recovery-message').textContent = error.message; });
-});
-for (const name of branchNames) $(`#${name}-branch .read-job`).addEventListener('click', () => {
-  if (branches[name].reading) branches[name].request.abort();
-  else if (branches[name].jobId) void readBranch(name, branches[name].jobId);
+retryDownload.addEventListener('click', () => {
+  const branch = branches[activeBranch];
+  if (!canRetryDownload(branch)) return;
+  downloadMessage.textContent = '';
+  void readBranch(activeBranch, branch.jobId);
 });
 window.addEventListener('pagehide', () => {
   selectionVersion += 1;
@@ -315,6 +320,5 @@ window.addEventListener('pageshow', (event) => { if (event.persisted) void switc
 dropZone.addEventListener('drop', (event) => handleImageSelect(event.dataTransfer.files[0]));
 
 const initialRecovery = recoveryJobs(location.search, readJobs(storage));
-for (const name of branchNames) if (initialRecovery.jobs[name]) $(`#${name}-job`).value = initialRecovery.jobs[name];
-if (initialRecovery.errors.length) $('#recovery-message').textContent = initialRecovery.errors.join('；');
-else if (Object.keys(initialRecovery.jobs).length) void restoreJobs(initialRecovery.jobs).catch((error) => { $('#recovery-message').textContent = error.message; });
+if (initialRecovery.errors.length) downloadMessage.textContent = initialRecovery.errors.join('；');
+else if (Object.keys(initialRecovery.jobs).length) void restoreJobs(initialRecovery.jobs).catch((error) => { downloadMessage.textContent = error.message; });

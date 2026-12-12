@@ -6,7 +6,7 @@ const id = '0123456789abcdef0123456789abcdef';
 const second = 'fedcba9876543210fedcba9876543210';
 const bytes = makeSceneFixture();
 
-async function routes(page, status) {
+async function routes(page, status, asset) {
   const calls = [];
   await page.route('https://fonts.**/*', (route) => route.abort());
   await page.route('**/api/**', async (route) => {
@@ -22,7 +22,7 @@ async function routes(page, status) {
       metadata.scene = { gaussian_count: 120, files: { 'scene.spz': { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } } };
       return route.fulfill({ json: metadata });
     }
-    if (path.endsWith('/scene.spz')) return route.fulfill({ body: bytes, contentType: 'application/octet-stream', headers: { 'content-length': String(bytes.length), etag: '"fixture"' } });
+    if (path.endsWith('/scene.spz')) return asset ? asset(route, job) : route.fulfill({ body: bytes, contentType: 'application/octet-stream', headers: { 'content-length': String(bytes.length), etag: '"fixture"' } });
     throw Error('Unexpected API request');
   });
   return calls;
@@ -50,32 +50,26 @@ test('query recovery survives transient 500 and refresh, downloads both branch c
   expect(calls.filter((path) => path.startsWith('/api/jobs/')).length).toBeGreaterThanOrEqual(5);
 });
 
-test('manual recovery, long queue, pause and continuation do not fail the model; server failed is explicit', async ({ page }) => {
+test('queued and terminal failed tasks cannot be restarted with the download button', async ({ page }) => {
   let failed = false;
-  const calls = await routes(page, (route, job) => route.fulfill({ json: failed
+  await routes(page, (route, job) => route.fulfill({ json: failed
     ? { status: 'failed', job_id: job, error: { message: 'controlled backend failure' } }
     : { status: 'queued', job_id: job } }));
-  await page.goto('/');
-  await page.locator('#realistic-job').fill(id);
-  await page.locator('#restore-jobs button').click();
+  await page.goto(`/?realistic_job=${id}`);
   await expect(page.locator('#realistic-branch .branch-detail')).toContainText('排队中');
-  await page.locator('#realistic-branch .read-job').click();
-  await expect(page.locator('#realistic-branch')).toHaveAttribute('data-status', 'interrupted');
-  await expect(page.locator('#realistic-branch .branch-detail')).toContainText('后台任务继续');
-  const before = calls.length;
-  await page.waitForTimeout(250);
-  expect(calls.length).toBe(before);
+  await expect(page.locator('#retry-download')).toBeDisabled();
   failed = true;
-  await page.locator('#realistic-branch .read-job').click();
+  await page.reload();
   await expect(page.locator('#realistic-branch')).toHaveAttribute('data-status', 'failed');
   await expect(page.locator('#realistic-branch .branch-detail')).toContainText('后台生成失败');
-  await expect(page.locator('#realistic-job')).toHaveValue(id);
+  await expect(page.locator('#retry-download')).toBeDisabled();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('painting-world.jobs.v1')).realistic)).toBe(id);
 });
 
 test('invalid IDs are rejected before requests, 404 is not retried, and session-only refresh restores GET', async ({ page }) => {
   const calls = await routes(page, (route) => route.fulfill({ status: 404, body: 'not found' }));
   await page.goto('/?original_job=external.invalid');
-  await expect(page.locator('#recovery-message')).toContainText('无效');
+  await expect(page.locator('#download-message')).toContainText('无效');
   expect(calls).toEqual([]);
   await page.goto(`/?original_job=${id}`);
   await expect(page.locator('#original-branch')).toHaveAttribute('data-status', 'unavailable');
@@ -83,4 +77,65 @@ test('invalid IDs are rejected before requests, 404 is not retried, and session-
   await page.goto('/');
   await expect(page.locator('#original-branch')).toHaveAttribute('data-status', 'unavailable');
   expect(calls.length).toBe(2);
+});
+
+test('desktop and mobile show only a compact retry button without task ID inputs', async ({ page }) => {
+  const calls = await routes(page, (route, job) => route.fulfill({ json: complete(job) }));
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: '重新下载', exact: true })).toHaveCount(1);
+    await expect(page.locator('#retry-download')).toBeDisabled();
+    await expect(page.locator('#restore-jobs, #original-job, #realistic-job, .read-job')).toHaveCount(0);
+    await expect(page.locator('#download-message')).toBeHidden();
+    const branches = await page.locator('.branch-list').boundingBox();
+    const button = await page.locator('#retry-download').boundingBox();
+    expect(button.y).toBeGreaterThan(branches.y + branches.height);
+  }
+  expect(calls).toEqual([]);
+});
+
+test('interrupted current task resumes via one button and Range without any POST or ID entry', async ({ page }) => {
+  let canResume = false;
+  const ranges = [];
+  const half = Math.floor(bytes.length / 2);
+  const calls = await routes(page, (route, job) => route.fulfill({ json: complete(job) }), (route, job) => {
+    const range = route.request().headers().range;
+    if (job === id && range) {
+      expect(range).toBe(`bytes=${half}-`);
+      expect(route.request().headers()['if-range']).toBe('"fixture"');
+      ranges.push(range);
+      if (!canResume) return route.fulfill({ status: 503, body: 'temporary fixture outage' });
+      return route.fulfill({ status: 206, body: bytes.subarray(half), contentType: 'application/octet-stream',
+        headers: { 'content-range': `bytes ${half}-${bytes.length - 1}/${bytes.length}`, 'content-length': String(bytes.length - half), etag: '"fixture"' } });
+    }
+    return route.fulfill({ body: bytes, contentType: 'application/octet-stream', headers: { 'content-length': String(bytes.length), etag: '"fixture"' } });
+  });
+  await page.addInitScript((job) => {
+    const nativeFetch = window.fetch.bind(window);
+    let interrupted = false;
+    window.fetch = async (input, options) => {
+      const response = await nativeFetch(input, options);
+      if (interrupted || !String(input).endsWith(`/api/assets/${job}/scene.spz`) || response.status !== 200) return response;
+      interrupted = true;
+      const data = await response.arrayBuffer();
+      return new Response(data.slice(0, Math.floor(data.byteLength / 2)), { headers: response.headers });
+    };
+  }, id);
+  await page.goto(`/?original_job=${id}&realistic_job=${second}`);
+  await expect(page.locator('#retry-download')).toBeEnabled({ timeout: 20000 });
+  await expect(page.locator('#original-branch')).toHaveAttribute('data-status', 'interrupted');
+  await page.getByRole('tab', { name: '写实场景' }).click();
+  await expect(page.locator('#retry-download')).toBeDisabled();
+  await page.getByRole('tab', { name: '原画场景' }).click();
+  await expect(page.locator('#retry-download')).toBeEnabled();
+  const readsBefore = calls.filter((path) => path === `/api/jobs/${id}`).length;
+  canResume = true;
+  await page.locator('#retry-download').click();
+  await expect(page.locator('#original-branch')).toHaveAttribute('data-status', 'completed', { timeout: 10000 });
+  await expect(page.locator('#lateral-demo')).toBeEnabled();
+  await expect(page.locator('#retry-download')).toBeDisabled();
+  await expect(page.locator('#original-branch .transfer-detail')).toContainText('100.0%');
+  expect(calls.filter((path) => path === `/api/jobs/${id}`).length).toBe(readsBefore + 1);
+  expect(ranges.length).toBe(4);
 });
