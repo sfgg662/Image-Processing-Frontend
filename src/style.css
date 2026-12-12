@@ -20,8 +20,6 @@
 .branch .transfer-detail { font-size: 10px; color: #617c6a; overflow-wrap: anywhere; margin-top: 5px; }
 .branch[data-status=interrupted] .branch-detail,.branch[data-status=unavailable] .branch-detail { color: #97713c; }
 .performance-summary { font-size: 11px; color: #617c6a; margin-top: 8px; }
-.layout .scene-panel { align-self: start; }
-.scene-panel .viewport { flex: none; height: clamp(310px, 50vh, 640px); min-height: 310px; }
 @media(max-width:600px) { .scene-panel .scene-footer { align-items: flex-start; gap: 12px; flex-direction: column; } .viewer-label { font-size: 10px; } }
 
 .brand .brand-mark { position: relative; overflow: hidden; background: transparent; }
