@@ -2,20 +2,22 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { createInitialView, sampleSubject, applyProjection, lateralAmplitude, applyLateralPose } from './viewer-camera.js';
+import { createRenderProfiler, defaultRenderPolicy, renderPixelRatio } from './viewer-performance.js';
+import { wait } from './http.js';
 
-export function initViewer(container, { onStateChange = () => {} } = {}) {
+export function initViewer(container, { onStateChange = () => {}, onPerformance = () => {}, renderOptions = {}, diagnostics = false } = {}) {
+  const policy = { ...defaultRenderPolicy, ...renderOptions };
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e8ebe5');
   const camera = new THREE.PerspectiveCamera();
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  const renderer = new THREE.WebGLRenderer({ antialias: policy.antialias });
+  const profile = createRenderProfiler(renderer);
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', '三维场景，点击或按 Tab 聚焦后可使用 WASD 和 Q/E 移动');
   canvas.setAttribute('aria-describedby', 'viewer-label');
   container.appendChild(canvas);
-  const spark = new SparkRenderer({ renderer });
-  scene.add(spark);
+  let spark = null;
   let controls = null;
   let current = null;
   let initial = null;
@@ -23,13 +25,19 @@ export function initViewer(container, { onStateChange = () => {} } = {}) {
   let disposed = false;
   let demo = null;
   let lastTime = null;
+  let phase = 'empty';
+  let loadController = null;
+  let lastPerformance = 0;
+  let sourceSplats = 0;
+  let lodEnabled = false;
   const keys = new Set();
   const pointers = new Set();
   const listeners = new AbortController();
   const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
   const direction = new THREE.Vector3();
   const translation = new THREE.Vector3();
-  const emitState = () => onStateChange({ ready: Boolean(current), playing: Boolean(demo), warning: initial?.warning || '' });
+  const emitState = () => onStateChange({ ready: Boolean(current) && phase === 'ready', playing: Boolean(demo), warning: initial?.warning || '', phase });
+  const setPhase = (value) => { phase = value; emitState(); };
   const clearKeys = () => keys.clear();
 
   function stopDemo() {
@@ -84,7 +92,9 @@ export function initViewer(container, { onStateChange = () => {} } = {}) {
   function resize() {
     const { clientWidth: width, clientHeight: height } = container;
     if (!width || !height || disposed) return;
+    renderer.setPixelRatio(renderPixelRatio(width, height, window.devicePixelRatio, policy));
     renderer.setSize(width, height);
+    spark?.renderSize.set(canvas.width, canvas.height);
     applyProjection(camera, initial?.intrinsics, width, height);
     if (demo) demo.amplitude = lateralAmplitude(camera, initial.depth);
   }
@@ -109,7 +119,7 @@ export function initViewer(container, { onStateChange = () => {} } = {}) {
   }
 
   function startDemo() {
-    if (!current || !initial || disposed) return false;
+    if (!current || !initial || disposed || phase !== 'ready') return false;
     resetCamera();
     demo = { start: performance.now(), amplitude: lateralAmplitude(camera, initial.depth) };
     emitState();
@@ -119,6 +129,7 @@ export function initViewer(container, { onStateChange = () => {} } = {}) {
   renderer.setAnimationLoop((time) => {
     const delta = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.05);
     lastTime = time;
+    if (phase !== 'ready') return;
     if (demo) {
       applyLateralPose(camera, controls.target, initial, demo.amplitude, (time - demo.start) / 1000);
     } else if (current && controls) {
@@ -132,11 +143,14 @@ export function initViewer(container, { onStateChange = () => {} } = {}) {
       }
       controls.update();
     }
-    renderer.render(scene, camera);
+    profile.frame(() => renderer.render(scene, camera));
+    if (time - lastPerformance >= 1000) { lastPerformance = time; onPerformance(getPerformanceSnapshot()); }
   });
 
   function disposeScene() {
     loadVersion += 1;
+    loadController?.abort();
+    loadController = null;
     stopDemo();
     clearKeys();
     controls?.dispose();
@@ -144,37 +158,84 @@ export function initViewer(container, { onStateChange = () => {} } = {}) {
     controls = null;
     if (document.activeElement === canvas) canvas.blur();
     if (current) { scene.remove(current); current.dispose(); current = null; }
+    if (spark) { scene.remove(spark); spark.dispose(); spark = null; }
+    profile.reset();
+    sourceSplats = 0;
+    lodEnabled = false;
     initial = null;
-    emitState();
+    setPhase('empty');
+    onPerformance(getPerformanceSnapshot());
   }
 
   async function loadScene(file, metadata = null, metadataWarning = '') {
     if (disposed) return false;
     disposeScene();
     const version = loadVersion;
+    loadController = new AbortController();
+    const signal = loadController.signal;
+    setPhase('decoding');
     let splat;
     try {
+      const readStart = performance.now();
       const bytes = await file.arrayBuffer();
       if (version !== loadVersion || disposed) return false;
+      profile.record({ arrayBufferMs: performance.now() - readStart });
+      const decodeStart = performance.now();
       splat = new SplatMesh({ fileBytes: bytes, fileName: 'scene.spz' });
       await splat.initialized;
       if (version !== loadVersion || disposed) { splat.dispose(); return false; }
+      profile.record({ decodeMs: performance.now() - decodeStart });
+      const source = splat.packedSplats ?? splat.extSplats;
+      sourceSplats = source?.numSplats ?? splat.numSplats;
       initial = createInitialView(metadata, sampleSubject(splat.packedSplats ?? splat.extSplats));
       if (metadataWarning) initial.warning = [metadataWarning, initial.warning].filter(Boolean).join('；');
       current = splat;
+      if (sourceSplats > policy.lodAbove && splat.packedSplats) {
+        setPhase('lod');
+        const lodStart = performance.now();
+        // Spark performs tiny-lod construction in its WebWorker; the original downloaded Blob is kept.
+        await splat.packedSplats.createLodSplats();
+        if (version !== loadVersion || disposed) return false;
+        lodEnabled = true;
+        profile.record({ lodBuildMs: performance.now() - lodStart });
+      }
+      spark = new SparkRenderer({ renderer, autoUpdate: false, minSortIntervalMs: policy.minSortIntervalMs,
+        enableLod: lodEnabled, lodSplatCount: policy.lodSplatCount, lodCleanupTimeoutMs: 0 });
+      scene.add(spark);
       scene.add(splat);
       resetCamera();
-      emitState();
+      setPhase('uploading');
+      await profile.upload(source.lodSplats ?? source, signal);
+      signal.throwIfAborted();
+      setPhase('preparing');
+      const prepareStart = performance.now();
+      await spark.update({ scene, camera });
+      signal.throwIfAborted();
+      if (lodEnabled) {
+        const lodDeadline = performance.now() + 30000;
+        while (!spark.lodInstances.has(splat)) {
+          if (performance.now() > lodDeadline) throw new Error('显示层级准备超时，请重新选择场景');
+          await wait(16, signal);
+        }
+        await spark.update({ scene, camera });
+        const sortDeadline = performance.now() + 30000;
+        while (spark.sorting || spark.sortDirty) {
+          if (performance.now() > sortDeadline) throw new Error('初始排序准备超时，请重新选择场景');
+          await wait(4, signal);
+        }
+      }
+      if (version !== loadVersion || disposed) return false;
+      profile.record({ prepareMs: performance.now() - prepareStart });
+      if (diagnostics) profile.instrumentSort(spark);
+      spark.autoUpdate = true;
+      profile.frame(() => renderer.render(scene, camera));
+      setPhase('ready');
+      onPerformance(getPerformanceSnapshot());
       return true;
     } catch (error) {
-      splat?.dispose();
-      if (version !== loadVersion || disposed) return false;
-      if (current === splat) scene.remove(splat);
-      current = null;
-      initial = null;
-      controls?.dispose();
-      controls = null;
-      emitState();
+      if (version !== loadVersion || disposed) { splat?.dispose(); return false; }
+      if (current !== splat) splat?.dispose();
+      disposeScene();
       throw error;
     }
   }
@@ -186,19 +247,24 @@ export function initViewer(container, { onStateChange = () => {} } = {}) {
     observer.disconnect();
     listeners.abort();
     renderer.setAnimationLoop(null);
-    spark.dispose();
+    profile.dispose();
     renderer.dispose();
     canvas.remove();
   }
 
   // Read-only snapshots allow tests without exposing globals in the application.
   const getViewState = () => ({
-    ready: Boolean(current), playing: Boolean(demo), warning: initial?.warning || '',
+    ready: Boolean(current) && phase === 'ready', phase, playing: Boolean(demo), warning: initial?.warning || '',
     position: camera.position.toArray(), quaternion: camera.quaternion.toArray(),
     target: controls?.target.toArray() ?? null, projection: camera.projectionMatrix.toArray(),
     initialPosition: initial?.position.toArray(), speed: initial?.speed,
     amplitude: demo?.amplitude, depth: initial?.depth,
   });
+  function getPerformanceSnapshot() {
+    return profile.snapshot({ ready: Boolean(current) && phase === 'ready', phase, sourceSplats,
+      displayedSplats: spark?.activeSplats ?? 0, residentScenes: current ? 1 : 0,
+      policy: { ...policy, lodEnabled, effectivePixelRatio: renderer.getPixelRatio() } });
+  }
   resize();
-  return { loadScene, disposeScene, dispose, resetCamera, resizeViewer: resize, startDemo, stopDemo, getViewState };
+  return { loadScene, disposeScene, dispose, resetCamera, resizeViewer: resize, startDemo, stopDemo, getViewState, getPerformanceSnapshot };
 }

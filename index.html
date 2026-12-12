@@ -28,10 +28,18 @@
           <div class="divider"></div>
           <div class="section-heading progress-heading"><div><p class="overline">GENERATION</p><h2>生成进度</h2></div></div>
           <div class="branch-list" aria-live="polite">
-            <div class="branch" id="original-branch"><span class="branch-icon">山</span><div class="branch-copy"><strong>原画场景</strong><span class="branch-detail">等待上传图片</span></div><span class="status-dot"></span></div>
-            <div class="branch" id="realistic-branch"><span class="branch-icon warm">景</span><div class="branch-copy"><strong>写实场景</strong><span class="branch-detail">等待上传图片</span></div><span class="status-dot"></span></div>
+            <div class="branch" id="original-branch"><span class="branch-icon">山</span><div class="branch-copy"><strong>原画场景</strong><span class="branch-detail">等待上传图片或恢复任务</span><progress max="100" hidden aria-label="原画下载进度"></progress><span class="transfer-detail"></span><button type="button" class="read-job" disabled>继续读取</button></div><span class="status-dot"></span></div>
+            <div class="branch" id="realistic-branch"><span class="branch-icon warm">景</span><div class="branch-copy"><strong>写实场景</strong><span class="branch-detail">等待上传图片或恢复任务</span><progress max="100" hidden aria-label="写实下载进度"></progress><span class="transfer-detail"></span><button type="button" class="read-job" disabled>继续读取</button></div><span class="status-dot"></span></div>
           </div>
           <div id="realistic-preview" class="realistic-preview" hidden><div><span>写实图预览</span></div><img id="realistic-image" alt="生成的写实风景预览"></div>
+          <div class="divider"></div>
+          <form id="restore-jobs" class="recovery-form">
+            <h3>恢复已有任务</h3>
+            <label for="original-job">原画任务 ID</label><input id="original-job" class="job-input" maxlength="32" autocomplete="off" spellcheck="false" placeholder="输入已有 job_id">
+            <label for="realistic-job">写实任务 ID</label><input id="realistic-job" class="job-input" maxlength="32" autocomplete="off" spellcheck="false" placeholder="输入已有 job_id">
+            <button type="submit" class="demo-button">恢复已有任务</button>
+            <p id="recovery-message" role="status"></p>
+          </form>
         </aside>
         <section class="panel scene-panel" aria-labelledby="scene-title">
           <div class="scene-header"><div><p class="overline">SCENE VIEWER</p><h2 id="scene-title">场景预览</h2></div><div class="tabs" role="tablist" aria-label="选择场景"><button class="tab active" type="button" role="tab" aria-selected="true" data-branch="original">原画场景</button><button class="tab" type="button" role="tab" aria-selected="false" data-branch="realistic">写实场景</button></div></div>
@@ -39,6 +47,7 @@
           <p id="camera-notice" class="camera-notice" role="status" hidden></p>
           <div class="scene-footer"><div><span class="footer-dot"></span><span id="viewer-status">等待生成场景</span></div><div class="viewer-actions"><button id="lateral-demo" type="button" class="demo-button" aria-pressed="false" disabled>左右横移演示</button><button id="reset-camera" type="button" class="reset-button" disabled>↺ <span>重置视角</span></button></div></div>
           <div id="demo-status" class="demo-status" role="status">演示已停止</div>
+          <div id="viewer-performance" class="performance-summary" aria-label="查看器性能"></div>
         </section>
       </div>
     </main>

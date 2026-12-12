@@ -7,13 +7,58 @@
 | 部分 | 状态 |
 | --- | --- |
 | 上传、原画预览、两条分支状态与场景切换 | 前端已实现 |
-| 预处理服务 `/api/preprocess` | 后端路由已预留，返回 501，算法待实现 |
-| 写实化服务 `/api/realistic` | 后端路由已预留，返回 501，大模型接入待实现 |
+| 预处理服务 `/api/preprocess` | 保留原 API；本次恢复任务不调用此接口 |
+| 写实化服务 `/api/realistic` | 后端任务文档已记录成功返回；本次不调用计费接口 |
 | 应用服务端 | 正式部署的应用服务端待实现；Vite 开发代理可转发并注入密钥 |
-| FlashWorld 服务 | `backend/` 已实现任务提交、队列、生成和资产下载；GPU 服务器当前状态未核实 |
+| 兼容 FlashWorld API 的后端 | 当前任务来自 Lyra 2.0 DMD；本次只读取已完成任务和资产 |
 | SPZ 浏览 | Three.js / Spark 查看器使用后端相机元数据，支持鼠标、键盘、触控和小幅横移演示；已用两条既有任务资产联调 |
 
-当前点击生成时，原画分支会请求待实现的预处理接口，写实分支会请求待实现的写实化接口。完整链路需要上述服务接通后联调。原画直接输入 FlashWorld 的效果也需要实测。
+上传后的生成按钮保留两条原有分支。恢复、刷新和下载重试只发送 GET，不会触发写实化或重新提交生成。长时间排队与连接中断分别显示，不把一次网络异常标记为后台生成失败。
+
+## 恢复已有任务、下载与性能
+
+在 PowerShell 中启动：
+
+```powershell
+Set-Location E:\Image-Processing-Frontend
+npm.cmd run dev
+```
+
+使用左侧“恢复已有任务”输入原画或写实任务的 32 位 ID。也可打开：
+
+```text
+http://127.0.0.1:5173/?original_job=<原画任务ID>&realistic_job=<写实任务ID>
+```
+
+2026-12-12 的轻量联调入口为 `http://127.0.0.1:5173/?realistic_job=2541fc904ced4ea8b659f9e9191d41d5`，该 ID 仅为人工联调示例，产品逻辑不含这些固定任务。资产过期时不会自动生成替代任务。
+
+- 两分支 ID 分开保存在 `sessionStorage`，同一标签页刷新后自动 GET 恢复。URL 显式指定任务时优先使用 URL；修改恢复输入后会同步更新链接。
+- “暂停读取”只暂停本页查询/下载，后台任务继续。“继续读取”复用任务 ID 和当前页保留的下载前缀。刷新会保留 ID，但内存前缀不会跨刷新保存，下载会从头开始。
+- 查询与元数据 GET 单次超时 15 秒，临时网络错误及 408/429/500/502/503/504 最多自动重试 3 次，指数退避并考虑有上限的 Retry-After；401/403/404/410 不自动重试。队列等待没有短于后台时限的前端总超时。
+- SPZ 显示实际字节、已知总量、百分比和平均接收速度；未知总量使用不定进度。连接建立超时 15 秒、无数据停顿超时 30 秒；持续有进展的大文件没有短的总下载期限。
+- 中断后校验 Range/If-Range、Content-Range、ETag/Last-Modified 和最终大小。Range 被忽略返回 200 时从头读取；可用时按 `metadata.scene.files` 验证 SHA256。同一任务被两分支读取时共用下载，暂停一方不会混合数据前缀。
+- 阶段分别显示排队/生成、下载、校验、解码、GPU 上传、排序准备、可交互。只有后端明确返回 `status=failed` 才显示“后台生成失败”。
+
+默认显示策略为 DPR 上限 1.5、150 万物理像素预算，关闭 Spark 官方不建议的 MSAA；超过 200 万源高斯时在 Spark WebWorker 中构建显示 LOD，目标显示预算 150 万点，排序最小间隔 33 ms。这些是可调整的显示策略，原始下载资产和相机不变；降低绘制像素数不会减少高斯点数。切换时销毁旧 Spark 累积器、LOD 和 GPU 纹理，只保留一套动画循环和一个 GPU 场景。
+
+相机始终读取对应任务的元数据。Lyra 的 `generation_input_c2w_exported` 兼容字段表示首个重建参考相机，不能解释为 DMD 条件相机；不猜测物理尺度或额外变换几何。
+
+运行测试与 GET-only 性能诊断：
+
+```powershell
+npm.cmd test
+npm.cmd run test:browser
+npm.cmd run build
+node scripts/profile-viewer.mjs --job <已有任务ID> --label live
+```
+
+`--interrupt true` 会在客户端模拟一次流中断，随后以真实 Range GET 继续读取；`--compare-job <已有原画任务ID>` 追加大场景对照和切回测试，不提交任务。也可用 `--cached <本地资产名>` 对 `.local-test-assets/<名称>.spz` 和同名 `.json` 测量离线渲染，报告明确区分真实联网与缓存实景。
+
+诊断保存脱敏 JSON 和截图到 Git 忽略的 `.local-test-assets/`。GPU 时间使用 WebGL2 timer query；不可用时返回空值。解码包含工作线程初始化，GPU 上传分别记录源纹理的 CPU 提交、GPU timer 和 fence 完成时间；初次排序准备包含生成、回读与排序，诊断模式另测排序 worker 往返耗时。每帧 CPU 调用耗时与 GPU 绘制耗时分别记录。
+
+Vite 继续在 Node 端注入私有 Key 与 `ngrok-skip-browser-warning`，连接复用和 660 秒代理空闲超时不能根治外部网络断线。浏览器测试仅给测试进程的 NO_PROXY 增加 localhost，避免本机健康检查误走环境代理；不修改系统 DNS、全局代理或 IP 地址族。
+
+详见 [本次恢复与性能验收报告](docs/FRONTEND_RECOVERY_AND_PERFORMANCE.md)。
 
 ## 项目目录
 
