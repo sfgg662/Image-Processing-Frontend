@@ -1,5 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
+// Only the test process: its localhost readiness probe must not be routed through HTTP_PROXY.
+process.env.NO_PROXY = [process.env.NO_PROXY, '127.0.0.1', 'localhost'].filter(Boolean).join(',');
+
 export default defineConfig({
   testDir: './tests/browser',
   timeout: 60000,

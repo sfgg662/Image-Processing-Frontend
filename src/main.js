@@ -1,5 +1,7 @@
 import './style.css';
-import { preprocessImage, generateRealisticImage, submitScene, getJobStatus, downloadSceneAssets } from './api.js';
+import { preprocessImage, generateRealisticImage, submitScene, downloadSceneAssets, validateJobId } from './api.js';
+import { clearDownloadCache } from './download.js';
+import { readJobs, saveJob, recoveryJobs, watchJob, branchNames } from './jobs.js';
 
 const $ = (selector) => document.querySelector(selector);
 const input = $('#image-input');
@@ -12,6 +14,8 @@ const canvasContainer = $('#canvas-container');
 const resetButton = $('#reset-camera');
 const demoButton = $('#lateral-demo');
 const demoStatus = $('#demo-status');
+const retryDownload = $('#retry-download');
+const downloadMessage = $('#download-message');
 const cameraNotice = $('#camera-notice');
 const viewerLabel = $('#viewer-label');
 const tabs = [...document.querySelectorAll('.tab')];
@@ -23,16 +27,50 @@ let controller = null;
 let activeBranch = 'original';
 let viewer = null;
 let selectionVersion = 0;
+const storage = (() => { try { return window.sessionStorage; } catch { return null; } })();
+const formatBytes = (bytes) => `${(bytes / 1048576).toFixed(2)} MiB`;
+const stageNames = {
+  starting: '正在启动', loading_model: '正在加载模型', preprocessing: '正在处理图片',
+  inference_and_preview: '正在生成场景', video_generation: '正在生成视频', pose_estimation: '正在估计相机',
+  gaussian_reconstruction: '正在重建高斯场景', exporting: '正在导出场景', validating: '正在检查结果',
+};
 
-/** 更新指定分支的状态和页面提示。输入分支名、状态和说明，无返回值。 */
+function canRetryDownload(branch) {
+  return Boolean(branch?.jobId && !branch.reading && !branch.scene && ['interrupted', 'unavailable'].includes(branch.status));
+}
+
+function updateRetryDownload() {
+  retryDownload.disabled = !canRetryDownload(branches[activeBranch]);
+  retryDownload.title = activeBranch === 'original' ? '重新下载当前原画场景' : '重新下载当前写实场景';
+}
+
 function updateBranchStatus(name, status, detail) {
   branches[name].status = status;
   const element = $(`#${name}-branch`);
   element.dataset.status = status;
   element.querySelector('.branch-detail').textContent = detail;
+  updateRetryDownload();
+  if (activeBranch === name && !branches[name].scene) {
+    sceneMessage.textContent = detail;
+    $('#viewer-status').textContent = { failed: '后台生成失败', interrupted: '连接中断 / 已暂停，可恢复', unavailable: '任务读取未完成' }[status] || detail;
+  }
 }
 
-/** 显示场景空状态。输入提示文字和底部状态，无返回值。 */
+function updateTransfer(name, progress) {
+  const branch = branches[name];
+  branch.progress = progress;
+  const element = $(`#${name}-branch`);
+  const bar = element.querySelector('progress');
+  const detail = element.querySelector('.transfer-detail');
+  bar.hidden = false;
+  if (progress.percent === null) bar.removeAttribute('value');
+  else bar.value = Math.min(100, progress.percent);
+  detail.textContent = `${formatBytes(progress.received)}${progress.total ? ` / ${formatBytes(progress.total)} · ${progress.percent.toFixed(1)}%` : ' / 总量未知'} · ${formatBytes(progress.bytesPerSecond)}/s`;
+  if (progress.phase === 'verifying') updateBranchStatus(name, 'running', '下载完成，正在校验 SHA256');
+  else if (progress.phase === 'downloading') updateBranchStatus(name, 'running', '正在下载场景');
+  if (activeBranch === name && !branch.scene && progress.phase === 'downloading') sceneMessage.textContent = detail.textContent;
+}
+
 function setEmpty(message, status = '等待生成场景') {
   viewer?.stopDemo();
   sceneEmpty.hidden = false;
@@ -45,12 +83,11 @@ function setEmpty(message, status = '等待生成场景') {
   $('#viewer-status').textContent = status;
 }
 
-/** 切换原画或写实场景。输入分支名，异步加载其 Blob 并更新视窗，返回 Promise<void>。 */
 async function switchScene(name) {
   if (!Object.hasOwn(branches, name)) return;
   activeBranch = name;
+  updateRetryDownload();
   const version = ++selectionVersion;
-  // Invalidate an old load immediately, even while a dynamic import is pending.
   viewer?.disposeScene();
   tabs.forEach((tab) => {
     const selected = tab.dataset.branch === name;
@@ -59,20 +96,31 @@ async function switchScene(name) {
   });
   const branch = branches[name];
   if (!branch.scene) {
-    setEmpty(branch.status === 'failed' ? '场景生成未完成，请查看左侧提示' : '生成完成后，在这里探索场景', branch.status === 'failed' ? '生成失败' : '等待生成场景');
+    const messages = { failed: '后台生成失败，请查看左侧状态', interrupted: '下载已中断，可点击重新下载', unavailable: '任务或资产暂不可用，请查看左侧状态' };
+    setEmpty(messages[branch.status] || '生成完成后，在这里探索场景',
+      { failed: '后台生成失败', interrupted: '连接中断，可重新下载', unavailable: '任务读取未完成' }[branch.status] || '等待生成场景');
     return;
   }
-  setEmpty('正在加载场景，请稍候', '场景加载中');
+  setEmpty('正在解码 SPZ，请稍候', '正在解码');
   try {
     if (!viewer) {
       const { initViewer } = await import('./viewer.js');
       if (version !== selectionVersion) return;
-      viewer = initViewer(canvasContainer, { onStateChange: ({ ready, playing }) => {
+      viewer = initViewer(canvasContainer, { onStateChange: ({ ready, playing, phase }) => {
         demoButton.disabled = !ready;
         resetButton.disabled = !ready;
         demoButton.textContent = playing ? '停止横移' : '左右横移演示';
         demoButton.setAttribute('aria-pressed', String(playing));
         demoStatus.textContent = playing ? '播放中 · 小幅左右横移' : '演示已停止';
+        if (phase && phase !== 'ready' && phase !== 'empty') {
+          const text = { decoding: '正在解码 SPZ', lod: '正在准备显示层级', uploading: '正在上传 GPU', preparing: '正在准备排序与首帧' }[phase] || phase;
+          sceneMessage.textContent = text;
+          $('#viewer-status').textContent = text;
+        }
+      }, onPerformance: (stats) => {
+        $('#viewer-performance').textContent = stats.ready
+          ? `${stats.fps.toFixed(1)} FPS · ${stats.width} × ${stats.height} · ${stats.displayedSplats.toLocaleString()} 显示点`
+          : '';
       } });
     }
     if (!await viewer.loadScene(branch.scene, branch.metadata, branch.metadataWarning) || version !== selectionVersion) return;
@@ -85,16 +133,17 @@ async function switchScene(name) {
     const { warning } = viewer.getViewState();
     cameraNotice.textContent = warning;
     cameraNotice.hidden = !warning;
-    $('#viewer-status').textContent = name === 'original' ? '正在查看原画场景' : '正在查看写实场景';
-  } catch {
-    if (version === selectionVersion) setEmpty('场景加载失败，请重新选择场景', '加载失败');
+    $('#viewer-status').textContent = name === 'original' ? '原画场景 · 可交互' : '写实场景 · 可交互';
+  } catch (error) {
+    if (version === selectionVersion) setEmpty(`场景加载失败：${error.message}。资产已保留，可再次选择场景`, '查看器加载失败');
   }
 }
 
-/** 停止等待旧请求、释放旧结果并重置两条分支。无输入，无返回值。 */
 function resetResults() {
   controller?.abort();
   controller = null;
+  for (const name of branchNames) branches[name].request?.abort();
+  clearDownloadCache();
   selectionVersion += 1;
   viewer?.disposeScene();
   branches.original = {};
@@ -103,12 +152,14 @@ function resetResults() {
   realisticUrl = null;
   $('#realistic-preview').hidden = true;
   $('#realistic-image').removeAttribute('src');
-  updateBranchStatus('original', 'idle', image ? '准备就绪' : '等待上传图片');
-  updateBranchStatus('realistic', 'idle', image ? '准备就绪' : '等待上传图片');
-  switchScene('original');
+  for (const name of branchNames) {
+    $(`#${name}-branch progress`).hidden = true;
+    $(`#${name}-branch .transfer-detail`).textContent = '';
+    updateBranchStatus(name, 'idle', image ? '准备就绪' : '等待生成');
+  }
+  void switchScene('original');
 }
 
-/** 校验用户选择的 File，显示本地预览并重置结果。输入为空或无效时直接返回，无返回值。 */
 function handleImageSelect(file) {
   if (!file) return;
   if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 10 * 1024 * 1024) {
@@ -129,45 +180,92 @@ function handleImageSelect(file) {
   resetResults();
 }
 
-const stageNames = {
-  starting: '正在启动', loading_model: '正在加载模型', preprocessing: '正在处理图片',
-  inference_and_preview: '正在生成场景', exporting: '正在导出场景', validating: '正在检查结果',
-};
+function rememberJob(name, id) {
+  branches[name].jobId = validateJobId(id);
+  if (!saveJob(storage, name, id)) downloadMessage.textContent = '浏览器无法保存当前任务';
+  const url = new URL(location.href);
+  if (branchNames.some((branch) => url.searchParams.has(`${branch}_job`))) {
+    url.searchParams.set(`${name}_job`, id);
+    history.replaceState(null, '', url);
+  }
+}
 
-/** 对图片执行预处理、提交任务、轮询和下载 SPZ。输入图片、分支名、取消信号，返回 Promise<void>；失败向调用方抛出。 */
+async function readBranch(name, jobId, parentSignal) {
+  validateJobId(jobId);
+  branches[name].request?.abort();
+  const previous = branches[name];
+  const request = new AbortController();
+  const signal = parentSignal ? AbortSignal.any([request.signal, parentSignal]) : request.signal;
+  const sameJob = previous.jobId === jobId;
+  if (!sameJob && previous.jobId && !branchNames.some((other) => other !== name && branches[other].jobId === previous.jobId)) clearDownloadCache(previous.jobId);
+  const branch = branches[name] = { ...(sameJob ? previous : {}), jobId, request, reading: true };
+  rememberJob(name, jobId);
+  if (!sameJob && activeBranch === name) void switchScene(name);
+  const current = () => branches[name] === branch && !signal.aborted;
+  const onRetry = ({ attempt, received }) => {
+    if (current()) updateBranchStatus(name, 'interrupted', `连接中断，正在重试 ${attempt}/3${received ? `；已保留 ${formatBytes(received)}` : ''}；后台任务继续`);
+  };
+  updateBranchStatus(name, 'running', '正在读取已有任务');
+  try {
+    const result = await watchJob(jobId, signal, { onRetry, onStatus: (result) => {
+      if (!current()) return;
+      if (result.status === 'queued') updateBranchStatus(name, 'running', '排队中；单 GPU 串行处理，后台任务继续');
+      else if (result.status === 'running') updateBranchStatus(name, 'running', stageNames[result.stage] || '正在生成');
+    } });
+    if (!current()) return;
+    if (!branch.scene) {
+      const assets = await downloadSceneAssets(jobId, result.assets, signal, {
+        onRetry, onProgress: (progress) => { if (current()) updateTransfer(name, progress); },
+        onComplete: (metrics) => { if (current()) branch.downloadMetrics = metrics; },
+      });
+      if (!current()) return;
+      Object.assign(branch, assets);
+    }
+    branch.reading = false;
+    updateBranchStatus(name, 'completed', '资产已下载；可选择场景查看');
+    if (activeBranch === name) await switchScene(name);
+  } catch (error) {
+    if (branches[name] !== branch) return;
+    branch.reading = false;
+    if (signal.aborted) updateBranchStatus(name, 'interrupted', '下载已中断，可重新下载');
+    else if (error.code === 'BACKEND_FAILED') updateBranchStatus(name, 'failed', `后台生成失败：${error.message}`);
+    else updateBranchStatus(name, error.retryable ? 'interrupted' : 'unavailable', error.message);
+    if (activeBranch === name && !branch.scene) void switchScene(name);
+  } finally {
+    if (branches[name] === branch) { branch.reading = false; updateBranchStatus(name, branch.status, $(`#${name}-branch .branch-detail`).textContent); }
+  }
+}
+
+async function restoreJobs(jobs) {
+  for (const id of Object.values(jobs)) validateJobId(id);
+  if (!Object.keys(jobs).length) return;
+  // Stop any old upload/realistic/generation continuation before starting this GET-only operation.
+  controller?.abort();
+  controller = null;
+  generate.disabled = !image;
+  generate.querySelector('span').textContent = '生成场景';
+  downloadMessage.textContent = '';
+  const url = new URL(location.href);
+  for (const name of branchNames) {
+    if (jobs[name]) url.searchParams.set(`${name}_job`, jobs[name]);
+    else url.searchParams.delete(`${name}_job`);
+  }
+  history.replaceState(null, '', url);
+  void switchScene(jobs.original ? 'original' : 'realistic');
+  await Promise.all(branchNames.filter((name) => jobs[name]).map((name) => readBranch(name, jobs[name])));
+}
+
 async function runSceneBranch(source, name, signal) {
   updateBranchStatus(name, 'running', '正在预处理图片');
   const processed = await preprocessImage(source, signal);
   signal.throwIfAborted();
-  updateBranchStatus(name, 'running', '正在提交任务');
+  updateBranchStatus(name, 'running', '正在提交任务（不自动重试）');
   const job = await submitScene(processed, signal);
   signal.throwIfAborted();
-  if (!job.job_id) throw new Error('服务未返回任务编号');
-  branches[name].jobId = job.job_id;
-  while (!signal.aborted) {
-    const result = await getJobStatus(job.job_id, signal);
-    signal.throwIfAborted();
-    if (result.status === 'failed') throw new Error(result.error?.message || '场景生成失败');
-    if (result.status === 'completed') {
-      if (result.expired || !result.assets?.spz) throw new Error('场景文件不可用或已过期');
-      updateBranchStatus(name, 'running', '正在下载场景');
-      const assets = await downloadSceneAssets(job.job_id, result.assets, signal);
-      signal.throwIfAborted();
-      Object.assign(branches[name], assets);
-      updateBranchStatus(name, 'completed', '场景已生成');
-      if (activeBranch === name) await switchScene(name);
-      return;
-    }
-    updateBranchStatus(name, 'running', result.status === 'queued' ? '排队中' : (stageNames[result.stage] || '正在生成'));
-    await new Promise((resolve, reject) => {
-      const onAbort = () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };
-      const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, 2000);
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
-  }
+  rememberJob(name, job.job_id);
+  await readBranch(name, job.job_id, signal);
 }
 
-/** 以当前上传图片并发启动原画和写实分支，分别处理失败并更新页面。无输入，返回 Promise<void>。 */
 async function startGeneration() {
   if (!image) return;
   resetResults();
@@ -176,19 +274,17 @@ async function startGeneration() {
   const selectedImage = image;
   generate.disabled = true;
   generate.querySelector('span').textContent = '正在生成';
-  /** 执行单个分支并显示其错误。输入分支名和异步函数，返回 Promise<void>。 */
   const run = async (name, work) => {
     try { await work(); }
     catch (error) {
       if (signal.aborted) return;
-      updateBranchStatus(name, 'failed', error.message || '生成失败');
-      if (activeBranch === name) setEmpty('场景生成未完成，请查看左侧提示', '生成失败');
+      updateBranchStatus(name, 'unavailable', `请求未完成：${error.message}。不会自动重试提交，请先确认后台任务。`);
     }
   };
   await Promise.all([
     run('original', () => runSceneBranch(selectedImage, 'original', signal)),
     run('realistic', async () => {
-      updateBranchStatus('realistic', 'running', '正在生成写实图');
+      updateBranchStatus('realistic', 'running', '正在生成写实图（不自动重试）');
       const realistic = await generateRealisticImage(selectedImage, signal);
       if (signal.aborted) return;
       realisticUrl = URL.createObjectURL(realistic);
@@ -197,22 +293,32 @@ async function startGeneration() {
       await runSceneBranch(realistic, 'realistic', signal);
     }),
   ]);
-  if (!signal.aborted) {
-    generate.disabled = false;
-    generate.querySelector('span').textContent = '重新生成';
-  }
+  if (!signal.aborted) { generate.disabled = false; generate.querySelector('span').textContent = '重新生成'; }
 }
 
 input.addEventListener('change', () => handleImageSelect(input.files[0]));
 generate.addEventListener('click', startGeneration);
 tabs.forEach((tab) => tab.addEventListener('click', () => switchScene(tab.dataset.branch)));
 resetButton.addEventListener('click', () => viewer?.resetCamera());
-demoButton.addEventListener('click', () => {
-  if (viewer?.getViewState().playing) viewer.stopDemo();
-  else viewer?.startDemo();
+demoButton.addEventListener('click', () => viewer?.getViewState().playing ? viewer.stopDemo() : viewer?.startDemo());
+retryDownload.addEventListener('click', () => {
+  const branch = branches[activeBranch];
+  if (!canRetryDownload(branch)) return;
+  downloadMessage.textContent = '';
+  void readBranch(activeBranch, branch.jobId);
 });
-window.addEventListener('pagehide', () => { selectionVersion += 1; controller?.abort(); viewer?.dispose(); viewer = null; });
-window.addEventListener('pageshow', (event) => { if (event.persisted) switchScene(activeBranch); });
-['dragenter', 'dragover'].forEach((event) => dropZone.addEventListener(event, (e) => { e.preventDefault(); dropZone.classList.add('dragging'); }));
-['dragleave', 'drop'].forEach((event) => dropZone.addEventListener(event, (e) => { e.preventDefault(); dropZone.classList.remove('dragging'); }));
+window.addEventListener('pagehide', () => {
+  selectionVersion += 1;
+  controller?.abort();
+  for (const name of branchNames) branches[name].request?.abort();
+  viewer?.dispose();
+  viewer = null;
+});
+window.addEventListener('pageshow', (event) => { if (event.persisted) void switchScene(activeBranch); });
+['dragenter', 'dragover'].forEach((type) => dropZone.addEventListener(type, (e) => { e.preventDefault(); dropZone.classList.add('dragging'); }));
+['dragleave', 'drop'].forEach((type) => dropZone.addEventListener(type, (e) => { e.preventDefault(); dropZone.classList.remove('dragging'); }));
 dropZone.addEventListener('drop', (event) => handleImageSelect(event.dataTransfer.files[0]));
+
+const initialRecovery = recoveryJobs(location.search, readJobs(storage));
+if (initialRecovery.errors.length) downloadMessage.textContent = initialRecovery.errors.join('；');
+else if (Object.keys(initialRecovery.jobs).length) void restoreJobs(initialRecovery.jobs).catch((error) => { downloadMessage.textContent = error.message; });

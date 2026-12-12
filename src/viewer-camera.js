@@ -73,7 +73,8 @@ export function createInitialView(metadata, points) {
   const forward = new Vector3(0, 0, -1).applyQuaternion(quaternion);
   const depths = subject.points.map((p) => p.clone().sub(position).dot(forward)).filter((d) => d > subject.scale * 1e-4);
   const depth = depths.length ? quantile(depths, 0.5) : subject.scale;
-  // Preserve the generation direction, including roll. Do not aim at the bounding-box center.
+  // Preserve the exported reference camera, including roll. Lyra's compatibility field is its
+  // first reconstruction reference, not necessarily the DMD conditioning camera.
   const target = position.clone().addScaledVector(forward, depth);
   return {
     position, quaternion, target, intrinsics, warning, depth,

@@ -1,23 +1,23 @@
 // These same-origin endpoints are the integration contract for the application server.
 // That server holds the FlashWorld credential and forwards its API and assets.
+import { ApiError, getJson, networkError, responseError } from './http.js';
+import { downloadAsset } from './download.js';
 /** 向同源应用服务端发送请求。输入路径和 fetch 配置，成功返回 Response，失败抛出可显示的错误。 */
 async function request(path, options = {}) {
   let response;
   try {
     response = await fetch(path, options);
   } catch (error) {
-    if (options.signal?.aborted || error.name === 'AbortError') throw error;
-    throw new Error('无法连接应用服务，请检查服务是否启动');
+    throw networkError(error, options.signal);
   }
   if (!response.ok) {
-    let message = `服务请求失败（${response.status}）`;
+    const error = responseError(response);
     try {
       const body = await response.json();
-      if (typeof body.detail === 'string') message = body.detail;
-      else if (typeof body.message === 'string') message = body.message;
+      if (typeof body.detail === 'string') error.message = body.detail;
+      else if (typeof body.message === 'string') error.message = body.message;
     } catch { /* A proxy may return a non-JSON error. */ }
-    if (response.status === 404 || response.status === 501) message = '相关服务尚未接入';
-    throw new Error(message);
+    throw error;
   }
   return response;
 }
@@ -26,7 +26,7 @@ async function request(path, options = {}) {
 async function postImage(path, image, signal) {
   const form = new FormData();
   form.append('image', image, image.name || 'image.png');
-  return request(path, { method: 'POST', body: form, signal });
+  return request(path, { method: 'POST', body: form, signal, redirect: 'error' });
 }
 
 /** 读取图片响应。输入 Response 和文件名，返回 Promise<File>，非图片响应会抛出错误。 */
@@ -52,13 +52,22 @@ export async function submitScene(image, signal) {
 }
 
 /** 查询指定任务。输入 jobId 和取消信号，返回包含状态、阶段、资产和错误的响应对象。 */
-export async function getJobStatus(jobId, signal) {
-  return (await request(`/api/jobs/${encodeURIComponent(jobId)}`, { signal })).json();
+export function validateJobId(jobId) {
+  if (typeof jobId !== 'string' || !/^[a-f0-9]{32}$/.test(jobId)) throw new ApiError('任务 ID 必须为 32 位小写十六进制字符', { code: 'INVALID_JOB' });
+  return jobId;
+}
+
+export async function getJobStatus(jobId, signal, options = {}) {
+  const result = await getJson(`/api/jobs/${validateJobId(jobId)}`, signal, options);
+  if ((result.job_id && result.job_id !== jobId) || !['queued', 'running', 'completed', 'failed'].includes(result.status)) {
+    throw new ApiError('任务响应格式无效，请继续读取原任务', { code: 'INVALID_JOB_RESPONSE' });
+  }
+  return result;
 }
 
 /** 下载当前任务的相对资产路径。输入 jobId、路径和取消信号，返回场景文件的 Promise<Blob>。 */
-export async function downloadScene(jobId, assetPath, signal) {
-  return (await request(validateAssetPath(jobId, assetPath), { signal, redirect: 'error' })).blob();
+export async function downloadScene(jobId, assetPath, signal, options = {}) {
+  return downloadAsset(validateAssetPath(jobId, assetPath), signal, options);
 }
 
 // Accept only a plain asset filename under this job; reject external URLs, encoded traversal,
@@ -71,24 +80,23 @@ export function validateAssetPath(jobId, assetPath) {
   return assetPath;
 }
 
-export async function getSceneMetadata(jobId, assetPath, signal) {
-  const timeout = AbortSignal.timeout(15000);
-  const metadataSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-  return (await request(validateAssetPath(jobId, assetPath), { signal: metadataSignal, redirect: 'error' })).json();
+export async function getSceneMetadata(jobId, assetPath, signal, options = {}) {
+  return getJson(validateAssetPath(jobId, assetPath), signal, options);
 }
 
 /** Fetch the scene and its own camera as one branch result. Metadata failure is non-fatal. */
-export async function downloadSceneAssets(jobId, assets, signal) {
+export async function downloadSceneAssets(jobId, assets, signal, options = {}) {
   let metadataWarning = '';
-  const metadataRequest = assets.metadata
-    ? getSceneMetadata(jobId, assets.metadata, signal).catch((error) => {
+  const metadata = assets.metadata
+    ? await getSceneMetadata(jobId, assets.metadata, signal, options).catch((error) => {
       if (signal?.aborted) throw error;
       metadataWarning = '相机元数据读取失败，已使用回退视角';
       return null;
     })
-    : Promise.resolve(null);
+    : null;
   if (!assets.metadata) metadataWarning = '此场景未提供相机元数据，已使用回退视角';
-  const [scene, metadata] = await Promise.all([downloadScene(jobId, assets.spz, signal), metadataRequest]);
+  const file = metadata?.scene?.files?.[assets.spz?.split('/').at(-1)];
+  const scene = await downloadScene(jobId, assets.spz, signal, { ...options, expectedBytes: file?.bytes, expectedSha256: file?.sha256 });
   signal?.throwIfAborted();
   return { scene, metadata, metadataWarning };
 }

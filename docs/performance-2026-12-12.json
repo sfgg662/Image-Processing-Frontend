@@ -1,0 +1,303 @@
+{
+  "date": "2026-12-12",
+  "taskDocument": "https://github.com/jsw24000/image_processing_final_project/blob/main/docs/FRONTEND_CODEX_PROMPT.md",
+  "taskDocumentBlobSha": "531ac4a175f1854a092b748c19eea0740c8daa8f",
+  "versions": {
+    "spark": "2.4.0",
+    "three": "0.180.0"
+  },
+  "method": "8 second continuous local-camera lateral movement; matched comparison at 1280x720 CSS, device DPR 2. GPU timings use EXT_disjoint_timer_query_webgl2. Source texture upload and first Spark prepare are separate.",
+  "baseline": {
+    "browser": "158.0.8127.108",
+    "fps": 24.116563389716966,
+    "decodeMs": 1217,
+    "sourceUploadGpuMs": 59.238016,
+    "sourceUploadCpuMs": 38.39999999990687,
+    "sourceUploadWallMs": 71.30000000004657,
+    "sourceTextureBytes": 19103744,
+    "prepareMs": 422.69999999995343,
+    "frameCpuMs": 0.4231818181843581,
+    "frameGpuMs": 41.314183199999995,
+    "sortWorkerRoundTripMs": 23.023999999994412,
+    "sortSamples": 25,
+    "width": 2560,
+    "height": 1440,
+    "sourceSplats": 1193280,
+    "displayedSplats": 1193280,
+    "gpuTextures": 8,
+    "gpuGeometries": 2,
+    "policy": {
+      "pixelRatioCap": 2,
+      "antialias": true,
+      "minSortIntervalMs": 0,
+      "lod": false
+    },
+    "graphics": {
+      "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "vendor": "Google Inc. (NVIDIA)",
+      "maxTextureSize": 16384,
+      "gpuTimerAvailable": true,
+      "antialias": true
+    }
+  },
+  "optimized": [
+    {
+      "label": "initial",
+      "browser": "158.0.8127.108",
+      "network": "cached real GET asset",
+      "fps": 64.84607413844567,
+      "decodeMs": 819.7000000001863,
+      "arrayBufferMs": 9.699999999953434,
+      "sourceUploadGpuMs": 3.064832,
+      "sourceUploadCpuMs": 27.9000000001397,
+      "sourceUploadWallMs": 38.5,
+      "sourceTextureBytes": 19103744,
+      "prepareMs": 344.80000000004657,
+      "frameCpuMs": 0.34791666667054716,
+      "frameGpuMs": 15.169409866666678,
+      "sortWorkerRoundTripMs": 24.81186440678203,
+      "sortSamples": 59,
+      "width": 1632,
+      "height": 918,
+      "sourceSplats": 1193280,
+      "displayedSplats": 1193280,
+      "residentScenes": 1,
+      "gpuTextures": 7,
+      "gpuGeometries": 2,
+      "policy": {
+        "pixelRatioCap": 1.5,
+        "maxPixels": 1500000,
+        "antialias": false,
+        "lodAbove": 2000000,
+        "lodSplatCount": 1500000,
+        "minSortIntervalMs": 33,
+        "lodEnabled": false,
+        "effectivePixelRatio": 1.275775907699572
+      },
+      "graphics": {
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (NVIDIA)",
+        "maxTextureSize": 16384,
+        "gpuTimerAvailable": true,
+        "antialias": false
+      }
+    }
+  ],
+  "live": [
+    {
+      "label": "initial",
+      "browser": "158.0.8127.108",
+      "network": "live same-origin Vite GET",
+      "fps": 90.96685729573979,
+      "decodeMs": 904,
+      "arrayBufferMs": 43.300000000046566,
+      "sourceUploadGpuMs": 27.226528,
+      "sourceUploadCpuMs": 28.800000000046566,
+      "sourceUploadWallMs": 234.69999999995343,
+      "sourceTextureBytes": 19103744,
+      "prepareMs": 772.5,
+      "frameCpuMs": 0.2658333333238261,
+      "frameGpuMs": 5.357441333333332,
+      "sortWorkerRoundTripMs": null,
+      "sortSamples": 0,
+      "width": 846,
+      "height": 500,
+      "sourceSplats": 1193280,
+      "displayedSplats": 1193280,
+      "residentScenes": 1,
+      "gpuTextures": 7,
+      "gpuGeometries": 2,
+      "policy": {
+        "pixelRatioCap": 1.5,
+        "maxPixels": 1500000,
+        "antialias": false,
+        "lodAbove": 2000000,
+        "lodSplatCount": 1500000,
+        "minSortIntervalMs": 33,
+        "lodEnabled": false,
+        "effectivePixelRatio": 1
+      },
+      "graphics": {
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (NVIDIA)",
+        "maxTextureSize": 16384,
+        "gpuTimerAvailable": true,
+        "antialias": false
+      },
+      "download": {
+        "bytes": 19560493,
+        "transferredBytes": 19560493,
+        "downloadMs": 21020.300000000047,
+        "hashMs": 91.89999999990687,
+        "sha256Verified": true,
+        "retries": 1,
+        "resumedRequests": 1
+      },
+      "metadataCount": 1193280,
+      "reconstructionResolution": [
+        321,
+        480,
+        704
+      ]
+    },
+    {
+      "label": "large",
+      "browser": "158.0.8127.108",
+      "network": "live same-origin Vite GET",
+      "fps": 66.47195085104345,
+      "decodeMs": 3993.0999999998603,
+      "arrayBufferMs": 109.5999999998603,
+      "lodBuildMs": 37177.80000000005,
+      "sourceUploadGpuMs": 36.476608,
+      "sourceUploadCpuMs": 509.10000000009313,
+      "sourceUploadWallMs": 875.3000000000466,
+      "sourceTextureBytes": 201326592,
+      "prepareMs": 1624,
+      "frameCpuMs": 0.23416666667132327,
+      "frameGpuMs": 7.09893786666667,
+      "sortWorkerRoundTripMs": null,
+      "sortSamples": 0,
+      "width": 846,
+      "height": 500,
+      "sourceSplats": 9461760,
+      "displayedSplats": 1499998,
+      "residentScenes": 1,
+      "gpuTextures": 9,
+      "gpuGeometries": 2,
+      "policy": {
+        "pixelRatioCap": 1.5,
+        "maxPixels": 1500000,
+        "antialias": false,
+        "lodAbove": 2000000,
+        "lodSplatCount": 1500000,
+        "minSortIntervalMs": 33,
+        "lodEnabled": true,
+        "effectivePixelRatio": 1
+      },
+      "graphics": {
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (NVIDIA)",
+        "maxTextureSize": 16384,
+        "gpuTimerAvailable": true,
+        "antialias": false
+      },
+      "download": {
+        "bytes": 123059097,
+        "transferredBytes": 123059097,
+        "downloadMs": 120203.69999999995,
+        "hashMs": 526.6999999999534,
+        "sha256Verified": true,
+        "retries": 0,
+        "resumedRequests": 0
+      },
+      "metadataCount": 9461760,
+      "reconstructionResolution": [
+        161,
+        480,
+        704
+      ]
+    },
+    {
+      "label": "switched-back",
+      "browser": "158.0.8127.108",
+      "network": "live same-origin Vite GET",
+      "fps": 93.36099585061804,
+      "decodeMs": 764.5999999998603,
+      "arrayBufferMs": 68.5,
+      "sourceUploadGpuMs": 81.541152,
+      "sourceUploadCpuMs": 67.0999999998603,
+      "sourceUploadWallMs": 166.29999999981374,
+      "sourceTextureBytes": 19103744,
+      "prepareMs": 96.89999999990687,
+      "frameCpuMs": 0.2416666666608459,
+      "frameGpuMs": 5.325622133333335,
+      "sortWorkerRoundTripMs": null,
+      "sortSamples": 0,
+      "width": 846,
+      "height": 500,
+      "sourceSplats": 1193280,
+      "displayedSplats": 1193280,
+      "residentScenes": 1,
+      "gpuTextures": 7,
+      "gpuGeometries": 2,
+      "policy": {
+        "pixelRatioCap": 1.5,
+        "maxPixels": 1500000,
+        "antialias": false,
+        "lodAbove": 2000000,
+        "lodSplatCount": 1500000,
+        "minSortIntervalMs": 33,
+        "lodEnabled": false,
+        "effectivePixelRatio": 1
+      },
+      "graphics": {
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (NVIDIA)",
+        "maxTextureSize": 16384,
+        "gpuTimerAvailable": true,
+        "antialias": false
+      },
+      "download": {
+        "bytes": 19560493,
+        "transferredBytes": 19560493,
+        "downloadMs": 21020.300000000047,
+        "hashMs": 91.89999999990687,
+        "sha256Verified": true,
+        "retries": 1,
+        "resumedRequests": 1
+      },
+      "metadataCount": 1193280,
+      "reconstructionResolution": [
+        321,
+        480,
+        704
+      ]
+    }
+  ],
+  "firstDownload": {
+    "bytes": 19560493,
+    "downloadMs": 20573.393200000002,
+    "contentLength": "19560493",
+    "etag": "\"8de263d1739a2451cba692244acb5b50\"",
+    "lastModified": "Fri, 11 Dec 2026 17:05:34 GMT",
+    "acceptRanges": "bytes",
+    "sha256": "21b0e6a042353172e680813492a255d7f0a4f423da81e62527890c62fc75245e"
+  },
+  "rangeResponses": [
+    {
+      "path": "/api/assets/2541fc904ced4ea8b659f9e9191d41d5/scene.spz",
+      "status": 200,
+      "range": null,
+      "ifRange": null,
+      "contentRange": null
+    },
+    {
+      "path": "/api/assets/2541fc904ced4ea8b659f9e9191d41d5/scene.spz",
+      "status": 206,
+      "range": "bytes=1049088-",
+      "ifRange": "\"8de263d1739a2451cba692244acb5b50\"",
+      "contentRange": "bytes 1049088-19560492/19560493"
+    },
+    {
+      "path": "/api/assets/530aa073ec03484cb529f7b9abd648f2/scene.spz",
+      "status": 200,
+      "range": null,
+      "ifRange": null,
+      "contentRange": null
+    }
+  ],
+  "runtimeErrors": [],
+  "limitations": [
+    "FPS varies with view, browser, hardware and power state",
+    "GPU upload fields measure the base Gaussian texture; prepare includes generation, readback and first sorting",
+    "Sort worker roundtrip is a diagnostic adapter verified against Spark 2.4.0 and is not pure WASM kernel time",
+    "WebGL resource counts do not measure exact peak VRAM",
+    "Controlled client stream interruption verified real authenticated 206 resume; a spontaneous tunnel outage was not induced",
+    "The 153719072-byte realistic scene was not additionally downloaded"
+  ]
+}

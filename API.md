@@ -1,5 +1,7 @@
 # API 接口文档
 
+2026-12-12 前端更新：保留以下 API 路径，当前生成后端为 Lyra 2.0 DMD。历史占位路由说明不代表当前部署能力；本次只通过 GET 恢复现有任务，未调用写实化或提交生成。
+
 本文约定图片预处理、写实化和 3D 生成服务的 HTTP 接口。`/api/preprocess` 与 `/api/realistic` 已有后端占位路由，目前返回 **501**。3D 任务、资产下载和健康检查接口由 FlashWorld 后端实现。各接口均以部署时的服务地址作为 Base URL。
 
 | 接口 | 功能 | 实现状态 |
@@ -212,6 +214,8 @@ Content-Type: application/json
 | `parameters.resolution` | `[帧数, 高度, 宽度]`，内参对应的生成尺寸 |
 | `preprocessing.output_size` | `[宽度, 高度]`，缺少生成尺寸时使用 |
 
+Lyra 的 `generation_input_c2w_exported` 是导出高斯场景首个重建参考相机的兼容字段，不代表 DMD 条件相机。前端按该任务的相机显示，不猜测标定尺度、朝向或视频帧数。实际阶段还包括 `video_generation`、`pose_estimation`、`gaussian_reconstruction`。
+
 前端不再次应用 `normalization_scale`。元数据读取失败或内容无效不会阻止 SPZ 查看，而是显示估计视角的说明。相机元数据与 SPZ 作为同一分支的结果保存，重置只恢复该分支的初始相机。
 
 任务执行失败时，查询仍返回 HTTP 200，`status` 为 `failed`，`error` 非空。未知任务或非法 ID 返回 404。默认任务时限为 1800 秒，包含模型加载和导出。当前服务不提供取消任务接口。
@@ -243,6 +247,10 @@ Content-Type: application/json
 | 输入图及视角预览 | PNG | `image/png` |
 
 只允许下载任务结果清单内的指定资产。默认超过 7 天或达到清理阈值时，终态资产可能过期。任务不存在、未完成或文件不可访问时返回 404，资产过期返回 410。
+
+前端按 `metadata.scene.files["scene.spz"].bytes` 和 `.sha256` 核对完整资产。中断后保留本页前缀，发送 `Range: bytes=<已收字节>-`；有强 ETag 时作为 If-Range，否则使用合法 Last-Modified。206 的 Content-Range 起点、总量和实际读取长度必须一致；返回 200 时丢弃旧前缀再读取，不重复拼接。浏览器通过同源代理读取这些头，Key 始终只由 Node 注入。
+
+下载建立连接和停顿有独立超时，持续传输不按短总时限取消；流式进度不伪造未知百分比。GET 临时错误有最多三次退避重试，超过预算仍保留任务 ID 与本页前缀供手动继续。所有 POST 保持单次发送，网络错误不会自动重试收费写实化或生成提交。
 
 ---
 
