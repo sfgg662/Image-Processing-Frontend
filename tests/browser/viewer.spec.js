@@ -11,12 +11,13 @@ const sameQuaternion = (a, b) => Math.abs(a.reduce((sum, v, i) => sum + v * b[i]
 async function instrumentApp(page) {
   await page.route('https://fonts.**/*', (route) => route.abort());
   // Test adapter appended to Vite's transformed module, never shipped in product JavaScript.
-  await page.route('**/src/main.js', async (route) => {
+  await page.route('**/src/main.js*', async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, body: `${await response.text()}\nexport { branches, switchScene, viewer, handleImageSelect };` });
+    await route.fulfill({ response, body: `${await response.text()}\nglobalThis.__testApp = { branches, switchScene, get viewer() { return viewer; }, handleImageSelect };` });
   });
   await page.goto('/');
-  await page.evaluate(async () => { globalThis.__testApp = await import('/src/main.js'); });
+  await page.locator('#original-mode').selectOption('single_image');
+  await page.waitForFunction(() => Boolean(globalThis.__testApp));
 }
 
 async function loadBranches(page) {
@@ -38,6 +39,8 @@ test.beforeEach(async ({ page }) => {
     expect(route.request().method(), 'Tests must never submit a generation request').toBe('GET');
     expect('x-api-key' in route.request().headers()).toBe(false);
     const url = new URL(route.request().url());
+    if(url.pathname === '/api/style/options') return route.fulfill({json:{enabled:false}});
+    if (url.pathname === '/api/health') return route.fulfill({ json: { model: 'flashworld' } });
     const name = url.pathname.includes('fixture-realistic') ? 'realistic' : 'original';
     if (url.pathname.endsWith('/scene.spz')) return route.fulfill({ body: makeSceneFixture(), contentType: 'application/octet-stream' });
     if (url.pathname.endsWith('/metadata.json')) {
@@ -206,7 +209,7 @@ test('branch camera association, non-identity rotation, resize and rapid scene s
     await Promise.all([__testApp.switchScene('original'), __testApp.switchScene('realistic'), __testApp.switchScene('original')]);
   });
   expect(distance((await state(page)).position, [0, 0, 0])).toBeLessThan(1e-8);
-  await expect(page.getByRole('tab', { name: '原画场景' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: '古风场景' })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('OrbitControls preserves backend pitch and roll across frames and reset', async ({ page }) => {

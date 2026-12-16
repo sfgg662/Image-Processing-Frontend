@@ -1,6 +1,51 @@
 # API 接口文档
 
+## 2026-12-16 默认共享几何流程
+
+1. 保存原画 File，显式提交时仅一次 `POST /api/realistic`（`image=原画`），再一次 `POST /api/generate`（`image=写实 PNG`，单图轨迹选项保持原协议）。
+2. 持久化 photoJobId，GET 轮询至完成；立即允许查看写实 GS。
+3. 一次 `POST /api/jobs/{photoJobId}/stylize`，FormData 仅 `painting=原画`、`gamma=0.75`；返回独立 styleJobId。GET 轮询 appearance 任务及其资产。
+4. 更改 γ 后，点击应用才派生新任务，只请求原 photoJobId 的 stylize。过期/不合格源 409、输入错误 422、队列满 429、磁盘不足 507、worker 不可用 503 均单独提示，不自动重试 POST 或重新收费。
+
+`GET /api/style/options` 经可信代理鉴权，提供 enabled、γ 范围/默认值/预设。γ 是目标生成参数，与浏览器混合权重、半径无关。新阶段为 keyframe_selection、keyframe_stylization、appearance_optimization、appearance_export；状态 mode=appearance，包含 source_job_id、gamma。ID 与 mode 继续保存在标签页，原画 File 不写入 localStorage、URL 或 JSON。
+
+完成资产含 spz/metadata、painting_spz、appearance_manifest、photo_colors、painting_colors。前端按该 job 的 allowlisted assets 解析文件名，校验 shared-gaussian-appearance-v1、sh_degree=0、RGBA8/stride=4/原始点序、无额外 sRGB、geometry_verified_equal 六项声明、4*N 字节及 SHA256。文件描述不能覆盖已验证的 URL。同基础 SHA 下新 manifest 的 bytes/count/photo SHA 必须一致，只重新下载古风颜色。
+
+首次通过受控 GET 下载全部基础/颜色资产；所有二进制沿原 Range/完整大小/校验和下载路径，不转为 JSON/base64。GPU 适配器使用 Spark 2.4.0 已安装实现的 fetchSplat index，关闭 LoD，仅写 gsplat.rgba.rgb；整体和局部混合均保留基础 alpha/几何/控制器。
+
+以下章节保留高级独立重建与历史接口；默认流程以上述共享模式为准。
+
 2026-12-12 前端更新：保留以下 API 路径，当前生成后端为 Lyra 2.0 DMD。历史占位路由说明不代表当前部署能力；本次只通过 GET 恢复现有任务，未调用写实化或提交生成。
+
+### 原画多图重建（2026-12-14）
+
+`GET /api/health` 的能力声明为：
+
+```json
+{"capabilities":{"multiview":{"enabled":true,"min_images":2,"max_images":8,"max_total_upload_bytes":10485760}}}
+```
+
+数值使用实际响应，原画参考图也计入张数。缺失、禁用或无效限制时不允许提交。连接失败时只提示能力不可读，不标记后台任务失败。
+
+`POST /api/generate/multiview` 仅接收 multipart **重复的 `images` 文件字段**，顺序即输入顺序，第 1 张为参考图；不使用 `image`、`images[]` 或 JSON/base64。Content-Type 及 boundary 由浏览器自动生成，继续经 Node 私有代理注入 Key。此接口直接进行 DA3 重建，不调用预处理、单图视频生成或写实化。
+
+```javascript
+const form = new FormData();
+for (const file of orderedViews) form.append('images', file);
+await fetch('/api/generate/multiview', { method: 'POST', body: form, signal });
+```
+
+不能发送 prompt、seed、trajectory、模型名、相机、内部路径、resume_from_job_id 或其他字段。接受时返回 `202 {job_id, status:"queued"}`。前端检查 JPEG/PNG MIME、非空文件、张数与合计大小；真实内容和尺寸由后端验证。401、413、415、422、429、503、507 显示认证、大小、格式、输入校验、队列限制、服务不可用或存储不足的相应提示，POST 永不自动重试。
+
+任务状态仍 GET `/api/jobs/{job_id}`，`mode` 为 `single_image` 或 `multiview`，缺省兼容单图。界面使用真实 `stage`，不从 `model=lyra2_dmd` 推断视频阶段。多图任务中 `metadata.parameters.input_views` 是输入张数，`preview_render_frames` 是 GS 插值预览帧数，`dmd=false`；不得把预览当额外输入。相机、实际尺寸、资产 URL、Range、大小和校验和检查沿用原流程。任务 ID 保留在旧 sessionStorage 键中，模式/历史轨迹另存按 job_id 配对的标签页详情，刷新只 GET。
+
+### Lyra 2.0 DMD 大视角重建（实验）扩展
+
+前端通过同源 `GET /api/health` 的 `model` 字段发现能力，仅当它严格等于 `lyra2_dmd` 且处于单图模式时显示“大视角重建（实验）”。普通视角的 `POST /api/generate` multipart 只有 `image`，省略 `trajectory`，让服务端决定默认值。用户明确选择实验视角后，**新提交**的两个场景分支才额外携带 `trajectory=lookback`；该选择在点击时固定，不改变已完成、正在恢复或下载的任务。实验提交前再 GET 健康状态，失败或模型不匹配时阻止所有 POST。历史 `lookback` 显示新名称，不改协议值；多图接口完全不发送轨迹字段。
+
+该单图实验由服务器固定为 481 帧、前进 0.6 个名义深度并回转 180°、128 个重建视图、GS 下采样 4。前端只允许传递上述可选轨迹字段，不发送模型、帧数、重建参数、尺度等任意参数。实验结果仍可能缺失、拉伸，不承诺完整全景或背面；方图预处理继续交给后端，浏览器不拉伸图像或制造几何。
+
+下文保留历史 FlashWorld 参数表。其 `landscape/lateral/forward/orbit` 和 704×480 预处理说明不作为当前 Lyra 部署的参数配置。Key 仍由 Node 私有代理附加，健康检查、任务、metadata 与 SPZ 均走同源路径。
 
 本文约定图片预处理、写实化和 3D 生成服务的 HTTP 接口。`/api/preprocess` 与 `/api/realistic` 已有后端占位路由，目前返回 **501**。3D 任务、资产下载和健康检查接口由 FlashWorld 后端实现。各接口均以部署时的服务地址作为 Base URL。
 
@@ -9,13 +54,14 @@
 | `POST /api/preprocess` | 处理输入图片，返回处理后的图片 | 占位，处理逻辑待实现 |
 | `POST /api/realistic` | 将山水画转换成写实图片 | 占位，生图模型待接入 |
 | `POST /api/generate` | 提交图片并创建 3D 生成任务 | 已实现 |
+| `POST /api/generate/multiview` | 有序多图直接重建原画 GS | 前端已接入，真实后端待联调 |
 | `GET /api/jobs/{job_id}` | 查询任务状态和结果地址 | 已实现 |
 | `GET /api/assets/{job_id}/{filename}` | 下载已完成任务的资产 | 已实现 |
 | `GET /api/health` | 查询服务、队列和模型状态 | 已实现 |
 
 ## 通用约定
 
-除 `/api/health` 外，上述后端 `/api/*` 接口均要求请求头 `X-API-Key`。图片上传使用 `multipart/form-data`，图片字段名为 `image`。具体认证配置和服务启动方式见[后端部署文档](../backend/docs/DEPLOYMENT.md)。
+除 `/api/health` 外，上述后端 `/api/*` 接口均要求请求头 `X-API-Key`。图片上传使用 `multipart/form-data`，单图字段名为 `image`，多图接口例外，使用重复的 `images`。具体认证配置和服务启动方式见[后端部署文档](../backend/docs/DEPLOYMENT.md)。
 
 错误响应通常是 HTTP 非 2xx，响应体为 JSON。例如：
 

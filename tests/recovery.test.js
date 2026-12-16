@@ -64,8 +64,8 @@ test('long queue/running stages continue until completed; only explicit backend 
 });
 
 test('session and query recovery preserve branch IDs, reject malformed input, and work without storage', () => {
-  let saved;
-  const storage = { getItem: () => saved, setItem: (_, value) => { saved = value; } };
+  const saved = new Map();
+  const storage = { getItem: (key) => saved.get(key), setItem: (key, value) => { saved.set(key, value); } };
   saveJob(storage, 'original', id);
   saveJob(storage, 'realistic', 'f'.repeat(32));
   assert.deepEqual(readJobs(storage), { original: id, realistic: 'f'.repeat(32) });

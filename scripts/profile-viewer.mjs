@@ -21,6 +21,7 @@ try {
   const page = await context.newPage();
   const errors = [];
   const requests = [];
+  const apiRequests = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('response', (response) => {
     const path = new URL(response.url()).pathname;
@@ -31,18 +32,19 @@ try {
   await page.route('https://fonts.**/*', (route) => route.abort());
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (route.request().method() !== 'GET' || ![job, compareJob].filter(Boolean).some((id) => path === `/api/jobs/${id}` || path.startsWith(`/api/assets/${id}/`))) {
+    apiRequests.push({ method: route.request().method(), path });
+    if (route.request().method() !== 'GET' || (path !== '/api/health' && ![job, compareJob].filter(Boolean).some((id) => path === `/api/jobs/${id}` || path.startsWith(`/api/assets/${id}/`)))) {
       await route.abort();
       throw Error('Profiler prevented an unauthorized API request');
     }
     await route.continue();
   });
   if (job) {
-    await page.route('**/src/main.js', async (route) => {
+    await page.route('**/src/main.js*', async (route) => {
       const response = await route.fetch();
-      await route.fulfill({ response, body: `${await response.text()}\nexport { viewer, branches, restoreJobs };` });
+      await route.fulfill({ response, body: `${await response.text()}\nglobalThis.__profileApp = { get viewer() { return viewer; }, branches, restoreJobs };` });
     });
-    await page.route('**/src/viewer.js', async (route) => {
+    await page.route('**/src/viewer.js*', async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, body: (await response.text()).replace('diagnostics = false', 'diagnostics = true') });
     });
@@ -70,7 +72,9 @@ try {
       };
     });
     await page.goto(`http://127.0.0.1:5173/?realistic_job=${job}`);
-    await page.evaluate(async () => { globalThis.__profileApp = await import('/src/main.js'); });
+    // Observe the module already loaded by HTML, including Vite's timestamp URL.
+    // Importing /src/main.js again could execute a second application instance.
+    await page.waitForFunction(() => Boolean(globalThis.__profileApp));
   } else {
     const bytes = await readFile(new URL(`${cached}.spz`, root));
     const metadata = JSON.parse(await readFile(new URL(`${cached}.json`, root), 'utf8'));
@@ -86,6 +90,8 @@ try {
       const viewer = job ? globalThis.__profileApp?.viewer : globalThis.viewer;
       return viewer?.getViewState().ready && (!job || __profileApp.branches[branch]?.scene);
     }, { branch, job }, { timeout: 300000 });
+    const canvases = await page.locator('#canvas-container canvas').count();
+    if (canvases !== 1) throw Error(`Expected one canvas, observed ${canvases}`);
     await page.evaluate((job) => (job ? __profileApp.viewer : viewer).startDemo(), job);
     await page.waitForTimeout(8000);
     const result = await page.evaluate(({ job, branch }) => {
@@ -99,10 +105,11 @@ try {
     result.label = name;
     result.browser = await browser.version();
     result.network = job ? 'live same-origin Vite GET' : 'cached real GET asset';
+    result.canvases = canvases;
     results.push(result);
     await page.screenshot({ path: new URL(`${label}-${name}.png`, root).pathname.replace(/^\/(\w:)/, '$1') });
     console.log(JSON.stringify({ label: name, fps: result.fps, decodeMs: result.decodeMs, sourceUploadGpuMs: result.sourceUploadGpuMs, prepareMs: result.prepareMs, resolution: [result.width, result.height], sourceSplats: result.sourceSplats, displayedSplats: result.displayedSplats, download: result.download }));
-    await writeFile(new URL(`${label}.json`, root), JSON.stringify({ results, requests, errors }, null, 2));
+    await writeFile(new URL(`${label}.json`, root), JSON.stringify({ results, requests, apiRequests, errors }, null, 2));
   }
   await measure('initial', 'realistic');
   if (compareJob) {

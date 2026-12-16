@@ -2,7 +2,25 @@ import { getJobStatus, validateJobId } from './api.js';
 import { ApiError, wait } from './http.js';
 
 const storageKey = 'painting-world.jobs.v1';
+const detailsKey = 'painting-world.job-details.v1';
 export const branchNames = ['original', 'realistic'];
+
+export const jobMode = (mode) => ['multiview','appearance'].includes(mode) ? mode : 'single_image';
+
+export function readJobDetails(storage) {
+  const details = {};
+  const jobs = readJobs(storage);
+  try {
+    const saved = JSON.parse(storage?.getItem(detailsKey) || '{}');
+    for (const name of branchNames) {
+      const value = saved[name];
+      if (jobs[name] && value?.jobId === jobs[name]) details[name] = {
+        jobId: jobs[name], mode: jobMode(value.mode), ...(value.trajectory === 'lookback' ? { trajectory: 'lookback' } : {}),
+      };
+    }
+  } catch { /* Old ID-only sessions remain readable. */ }
+  return details;
+}
 
 export function readJobs(storage) {
   const jobs = {};
@@ -15,11 +33,17 @@ export function readJobs(storage) {
   return jobs;
 }
 
-export function saveJob(storage, name, id) {
+export function saveJob(storage, name, id, { mode = 'single_image', trajectory } = {}) {
   if (!branchNames.includes(name)) throw new Error('无效分支');
   const jobs = readJobs(storage);
+  const details = readJobDetails(storage);
   jobs[name] = validateJobId(id);
-  try { storage?.setItem(storageKey, JSON.stringify(jobs)); return Boolean(storage); }
+  details[name] = { jobId: id, mode: jobMode(mode), ...(mode !== 'multiview' && trajectory === 'lookback' ? { trajectory } : {}) };
+  try {
+    storage?.setItem(storageKey, JSON.stringify(jobs));
+    storage?.setItem(detailsKey, JSON.stringify(details));
+    return Boolean(storage);
+  }
   catch { return false; }
 }
 

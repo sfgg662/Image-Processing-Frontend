@@ -14,6 +14,8 @@ async function routes(page, status, asset) {
     expect(request.method()).toBe('GET');
     expect('x-api-key' in request.headers()).toBe(false);
     const path = new URL(request.url()).pathname;
+    if(path === '/api/style/options') return route.fulfill({json:{enabled:false}});
+    if (path === '/api/health') return route.fulfill({ json: { model: 'flashworld' } });
     calls.push(path);
     const job = path.includes(second) ? second : id;
     if (path.startsWith('/api/jobs/')) return status(route, job);
@@ -75,6 +77,7 @@ test('invalid IDs are rejected before requests, 404 is not retried, and session-
   await expect(page.locator('#original-branch')).toHaveAttribute('data-status', 'unavailable');
   expect(calls.length).toBe(1);
   await page.goto('/');
+  await page.locator('#original-mode').selectOption('single_image');
   await expect(page.locator('#original-branch')).toHaveAttribute('data-status', 'unavailable');
   expect(calls.length).toBe(2);
 });
@@ -84,6 +87,7 @@ test('desktop and mobile show only a compact retry button without task ID inputs
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto('/');
+  await page.locator('#original-mode').selectOption('single_image');
     await expect(page.getByRole('button', { name: '重新下载', exact: true })).toHaveCount(1);
     await expect(page.locator('#retry-download')).toBeDisabled();
     await expect(page.locator('#restore-jobs, #original-job, #realistic-job, .read-job')).toHaveCount(0);
@@ -127,7 +131,7 @@ test('interrupted current task resumes via one button and Range without any POST
   await expect(page.locator('#original-branch')).toHaveAttribute('data-status', 'interrupted');
   await page.getByRole('tab', { name: '写实场景' }).click();
   await expect(page.locator('#retry-download')).toBeDisabled();
-  await page.getByRole('tab', { name: '原画场景' }).click();
+  await page.getByRole('tab', { name: '古风场景' }).click();
   await expect(page.locator('#retry-download')).toBeEnabled();
   const readsBefore = calls.filter((path) => path === `/api/jobs/${id}`).length;
   canResume = true;

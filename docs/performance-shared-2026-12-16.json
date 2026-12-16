@@ -1,0 +1,128 @@
+{
+  "validation": {
+    "bad": 0,
+    "samples": [],
+    "count": 1193280,
+    "otherCount": 1193280,
+    "geometryErrors": 0,
+    "maxPhoto": 0,
+    "maxPainting": 0,
+    "validationMs": 267.70000000018626
+  },
+  "endpointPixels": {
+    "photo": {
+      "meanAbsoluteChannelDifference": 0,
+      "maxChannelDifference": 0,
+      "fractionOverTwo": 0
+    },
+    "painting": {
+      "meanAbsoluteChannelDifference": 0,
+      "maxChannelDifference": 0,
+      "fractionOverTwo": 0
+    }
+  },
+  "demoStats": {
+    "arrayBufferMs": 17.5,
+    "decodeMs": 311.20000000018626,
+    "sourceUploadGpuMs": 3.094176,
+    "sourceUploadCpuMs": 13.5,
+    "sourceUploadWallMs": 24.59999999962747,
+    "sourceTextureBytes": 19103744,
+    "prepareMs": 178.70000000018626,
+    "ready": true,
+    "phase": "ready",
+    "sourceSplats": 1193280,
+    "displayedSplats": 1193280,
+    "residentScenes": 1,
+    "lastPickMs": null,
+    "crossingRegions": 0,
+    "policy": {
+      "pixelRatioCap": 1.5,
+      "maxPixels": 1500000,
+      "antialias": false,
+      "lodAbove": 2000000,
+      "lodSplatCount": 1500000,
+      "minSortIntervalMs": 33,
+      "lodEnabled": false,
+      "effectivePixelRatio": 1
+    },
+    "graphics": {
+      "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "vendor": "Google Inc. (NVIDIA)",
+      "maxTextureSize": 16384,
+      "gpuTimerAvailable": true,
+      "antialias": false
+    },
+    "fps": 152.47055683449383,
+    "frameCpuMs": 0.13583333332402012,
+    "frameGpuMs": 6.119144800000003,
+    "sortWorkerRoundTripMs": 14.725000000062089,
+    "sortSamples": 120,
+    "width": 1000,
+    "height": 650,
+    "gpuTextures": 9,
+    "gpuGeometries": 2
+  },
+  "stats": {
+    "arrayBufferMs": 17.5,
+    "decodeMs": 311.20000000018626,
+    "sourceUploadGpuMs": 3.094176,
+    "sourceUploadCpuMs": 13.5,
+    "sourceUploadWallMs": 24.59999999962747,
+    "sourceTextureBytes": 19103744,
+    "prepareMs": 178.70000000018626,
+    "ready": true,
+    "phase": "ready",
+    "sourceSplats": 1193280,
+    "displayedSplats": 1193280,
+    "residentScenes": 1,
+    "lastPickMs": 7,
+    "crossingRegions": 1,
+    "policy": {
+      "pixelRatioCap": 1.5,
+      "maxPixels": 1500000,
+      "antialias": false,
+      "lodAbove": 2000000,
+      "lodSplatCount": 1500000,
+      "minSortIntervalMs": 33,
+      "lodEnabled": false,
+      "effectivePixelRatio": 1.5
+    },
+    "graphics": {
+      "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "vendor": "Google Inc. (NVIDIA)",
+      "maxTextureSize": 16384,
+      "gpuTimerAvailable": true,
+      "antialias": false
+    },
+    "fps": 153.9643310400011,
+    "frameCpuMs": 0.1208333333255723,
+    "frameGpuMs": 4.334201866666666,
+    "sortWorkerRoundTripMs": 14.165000000029492,
+    "sortSamples": 120,
+    "width": 1200,
+    "height": 975,
+    "gpuTextures": 9,
+    "gpuGeometries": 3,
+    "regions": [
+      {
+        "centerLocal": [
+          -4.635220878973268,
+          -2.0896059733196912,
+          24.2668180636548
+        ],
+        "radiusLocal": 13.211754920517158,
+        "feather": 0.2,
+        "target": 0,
+        "strength": 1,
+        "started": 12.999299999999813
+      }
+    ],
+    "heap": 117742513
+  },
+  "anchoredAfterRotationZoomResizeDpr": true,
+  "testedRegionLimit": 16,
+  "errors": []
+}

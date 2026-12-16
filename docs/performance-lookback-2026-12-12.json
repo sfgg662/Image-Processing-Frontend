@@ -1,0 +1,150 @@
+{
+  "results": [
+    {
+      "arrayBufferMs": 15.400000000372529,
+      "decodeMs": 487.5,
+      "sourceUploadGpuMs": 65.539072,
+      "sourceUploadCpuMs": 15.199999999254942,
+      "sourceUploadWallMs": 117.29999999888241,
+      "sourceTextureBytes": 29491200,
+      "prepareMs": 209.2000000011176,
+      "ready": true,
+      "phase": "ready",
+      "sourceSplats": 1843200,
+      "displayedSplats": 1843200,
+      "residentScenes": 1,
+      "policy": {
+        "pixelRatioCap": 1.5,
+        "maxPixels": 1500000,
+        "antialias": false,
+        "lodAbove": 2000000,
+        "lodSplatCount": 1500000,
+        "minSortIntervalMs": 33,
+        "lodEnabled": false,
+        "effectivePixelRatio": 1
+      },
+      "graphics": {
+        "webglVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+        "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028E0) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "vendor": "Google Inc. (NVIDIA)",
+        "maxTextureSize": 16384,
+        "gpuTimerAvailable": true,
+        "antialias": false
+      },
+      "fps": 165.0076825439857,
+      "frameCpuMs": 0.09166666658129544,
+      "frameGpuMs": 2.6674237333333317,
+      "sortWorkerRoundTripMs": 14.943333333358169,
+      "sortSamples": 120,
+      "width": 846,
+      "height": 500,
+      "gpuTextures": 7,
+      "gpuGeometries": 2,
+      "camera": {
+        "ready": true,
+        "phase": "ready",
+        "playing": false,
+        "warning": "",
+        "position": [
+          0.1260246168733607,
+          -0.017502804811864257,
+          -0.027583062571395207
+        ],
+        "quaternion": [
+          0.9999086710969455,
+          -0.012539014724860648,
+          0.0010198047960150909,
+          0.004937871307405824
+        ],
+        "target": [
+          0.11052054179599316,
+          0.06262743403949857,
+          8.065629356580844
+        ],
+        "projection": [
+          3.1731210420035865,
+          0,
+          0,
+          0,
+          0,
+          5.368920803070068,
+          0,
+          0,
+          0,
+          0,
+          -1.00000097115861,
+          -1,
+          0,
+          0,
+          -0.001618725574153947,
+          0
+        ],
+        "initialPosition": [
+          0.016156475991010666,
+          -0.014748014509677887,
+          -0.027820810675621033
+        ],
+        "speed": 58.02941862093488,
+        "depth": 8.093623940673446
+      },
+      "download": {
+        "bytes": 29303567,
+        "transferredBytes": 29303567,
+        "downloadMs": 31338.500000001863,
+        "hashMs": 46.69999999925494,
+        "sha256Verified": true,
+        "retries": 1,
+        "resumedRequests": 1
+      },
+      "metadataCount": 1843200,
+      "reconstructionResolution": [
+        481,
+        512,
+        512
+      ],
+      "label": "initial",
+      "browser": "158.0.8127.108",
+      "network": "live same-origin Vite GET",
+      "canvases": 1
+    }
+  ],
+  "requests": [
+    {
+      "path": "/api/assets/3bc41d51b18d430a937be1c347d1a32d/scene.spz",
+      "status": 200,
+      "range": null,
+      "ifRange": null,
+      "contentRange": null
+    },
+    {
+      "path": "/api/assets/3bc41d51b18d430a937be1c347d1a32d/scene.spz",
+      "status": 206,
+      "range": "bytes=1065472-",
+      "ifRange": "\"be1eabcf0758fef0bb0be47b8a333382\"",
+      "contentRange": "bytes 1065472-29303566/29303567"
+    }
+  ],
+  "apiRequests": [
+    {
+      "method": "GET",
+      "path": "/api/health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/3bc41d51b18d430a937be1c347d1a32d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/3bc41d51b18d430a937be1c347d1a32d/metadata.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/3bc41d51b18d430a937be1c347d1a32d/scene.spz"
+    },
+    {
+      "method": "GET",
+      "path": "/api/assets/3bc41d51b18d430a937be1c347d1a32d/scene.spz"
+    }
+  ],
+  "errors": []
+}

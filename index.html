@@ -17,19 +17,51 @@
       <div class="layout">
         <aside class="panel input-panel" aria-labelledby="input-title">
           <div class="section-heading"><div><p class="overline">YOUR IMAGE</p><h2 id="input-title">选择一幅画</h2></div><span class="heading-detail">山水画 / 图片</span></div>
+          <div class="generation-view reconstruction-mode">
+            <label for="original-mode">生成方式</label>
+            <select id="original-mode" aria-describedby="multiview-support">
+              <option value="shared" selected>写实＋古风</option>
+              <option value="single_image">单图重建（高级）</option>
+              <option value="multiview" disabled>多图重建</option>
+            </select>
+            <p id="multiview-support" role="status">正在检查多图重建能力</p>
+          </div>
           <label class="upload" id="drop-zone" for="image-input">
             <input id="image-input" type="file" accept="image/jpeg,image/png" hidden>
             <div id="upload-empty" class="upload-empty"><span class="upload-icon" aria-hidden="true">＋</span><strong>点击上传或拖拽图片至此</strong><span>支持 JPG、PNG，最大 10 MB</span></div>
             <img id="source-image" alt="上传的山水画预览" hidden>
             <span id="replace-label" class="replace-label" hidden>更换图片 ↗</span>
           </label>
-          <p class="input-message" id="input-message" role="status">选择一张山水画，开启场景生成。</p>
+          <p class="input-message" id="input-message" role="status"></p>
+          <section id="multiview-upload" class="multiview-upload" aria-label="多图重建视角" hidden>
+            <p class="multiview-hint">同一场景、内容重叠的视角图。</p>
+            <ol id="view-list" class="view-list" aria-label="按提交顺序排列的视角"></ol>
+            <label class="add-views" for="views-input">添加视角图片<input id="views-input" type="file" accept="image/jpeg,image/png" multiple></label>
+            <p id="multiview-message" role="status"></p>
+          </section>
+          <div id="generation-view" class="generation-view" hidden>
+            <label for="generation-mode">生成视角</label>
+            <select id="generation-mode">
+              <option value="default" selected>普通视角</option>
+              <option value="lookback">大视角重建（实验）</option>
+            </select>
+          </div>
+          <section id="style-controls">
+            <label>古风参数 γ <input id="style-gamma" type="range" min="0.3" max="0.95" step="0.05" value="0.75"></label>
+            <p>低：绘画感 · 高：保留内容</p>
+          </section>
+          <p id="style-state" role="status"></p>
+          <fieldset><legend>局部穿越</legend>
+            <label><input id="crossing-enabled" type="checkbox">点按切换局部风格</label>
+            <label>范围<input id="crossing-radius" type="range" min="0.005" max="0.2" step="0.005" value="0.05"></label>
+            <button id="crossing-undo" type="button">撤销一次</button><button id="crossing-clear" type="button">清空区域</button>
+          </fieldset>
           <button class="generate-button" id="generate" disabled><span>生成场景</span><span aria-hidden="true">↗</span></button>
           <div class="divider"></div>
           <div class="section-heading progress-heading"><div><p class="overline">GENERATION</p><h2>生成进度</h2></div></div>
           <div class="branch-list" aria-live="polite">
-            <div class="branch" id="original-branch"><span class="branch-icon">山</span><div class="branch-copy"><strong>原画场景</strong><span class="branch-detail">等待生成</span><progress max="100" hidden aria-label="原画下载进度"></progress><span class="transfer-detail"></span></div><span class="status-dot"></span></div>
-            <div class="branch" id="realistic-branch"><span class="branch-icon warm">景</span><div class="branch-copy"><strong>写实场景</strong><span class="branch-detail">等待生成</span><progress max="100" hidden aria-label="写实下载进度"></progress><span class="transfer-detail"></span></div><span class="status-dot"></span></div>
+            <div class="branch" id="original-branch"><span class="branch-icon">山</span><div class="branch-copy"><strong>原画场景</strong><span class="branch-mode"></span><span class="branch-detail">等待生成</span><progress max="100" hidden aria-label="原画下载进度"></progress><span class="transfer-detail"></span></div><span class="status-dot"></span></div>
+            <div class="branch" id="realistic-branch"><span class="branch-icon warm">景</span><div class="branch-copy"><strong>写实场景</strong><span class="branch-mode"></span><span class="branch-detail">等待生成</span><progress max="100" hidden aria-label="写实下载进度"></progress><span class="transfer-detail"></span></div><span class="status-dot"></span></div>
           </div>
           <div id="realistic-preview" class="realistic-preview" hidden><div><span>写实图预览</span></div><img id="realistic-image" alt="生成的写实风景预览"></div>
           <div class="retry-controls">
@@ -38,7 +70,7 @@
           </div>
         </aside>
         <section class="panel scene-panel" aria-labelledby="scene-title">
-          <div class="scene-header"><div><p class="overline">SCENE VIEWER</p><h2 id="scene-title">场景预览</h2></div><div class="tabs" role="tablist" aria-label="选择场景"><button class="tab active" type="button" role="tab" aria-selected="true" data-branch="original">原画场景</button><button class="tab" type="button" role="tab" aria-selected="false" data-branch="realistic">写实场景</button></div></div>
+          <div class="scene-header"><div><p class="overline">SCENE VIEWER</p><h2 id="scene-title">场景预览</h2></div><div class="tabs" role="tablist" aria-label="选择场景"><button class="tab active" type="button" role="tab" aria-selected="true" data-branch="original">古风场景</button><button class="tab" type="button" role="tab" aria-selected="false" data-branch="realistic">写实场景</button></div></div>
           <div class="viewport" id="viewport"><div id="canvas-container" class="canvas-container"></div><div class="empty-scene" id="scene-empty"><div class="empty-art" aria-hidden="true"><span class="sun"></span><span class="mountain mountain-back"></span><span class="mountain mountain-front"></span><span class="water-line"></span></div><p class="empty-title">一幅画，一个新世界</p><p id="scene-message">上传山水画，生成后在这里探索场景</p></div><div class="viewer-label" id="viewer-label" hidden><div>左键旋转 · 滚轮远近 · 右键 / Shift+左键平移</div><div>点击画布后 WASD 移动 · Q 下降 / E 上升 · Tab 离开</div><div>触控：单指旋转 · 双指缩放和平移</div></div></div>
           <p id="camera-notice" class="camera-notice" role="status" hidden></p>
           <div class="scene-footer"><div><span class="footer-dot"></span><span id="viewer-status">等待生成场景</span></div><div class="viewer-actions"><button id="lateral-demo" type="button" class="demo-button" aria-pressed="false" disabled>左右横移演示</button><button id="reset-camera" type="button" class="reset-button" disabled>↺ <span>重置视角</span></button></div></div>

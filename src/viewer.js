@@ -4,6 +4,7 @@ import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import { createInitialView, sampleSubject, applyProjection, lateralAmplitude, applyLateralPose } from './viewer-camera.js';
 import { createRenderProfiler, defaultRenderPolicy, renderPixelRatio } from './viewer-performance.js';
 import { wait } from './http.js';
+import { installAppearance } from './appearance-gpu.js';
 
 export function initViewer(container, { onStateChange = () => {}, onPerformance = () => {}, renderOptions = {}, diagnostics = false } = {}) {
   const policy = { ...defaultRenderPolicy, ...renderOptions };
@@ -30,9 +31,29 @@ export function initViewer(container, { onStateChange = () => {}, onPerformance 
   let lastPerformance = 0;
   let sourceSplats = 0;
   let lodEnabled = false;
+  const listeners = new AbortController();
+  let appearance = null, appearanceData = null, crossing = false, radius = 1, press = null;
+  let lastPickMs = null;
+  let loadedFile = null;
+  const brush = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: 0x83aa96, wireframe: true, transparent: true, opacity: .3, depthWrite: false }));
+  brush.visible = false; scene.add(brush);
+  canvas.addEventListener('pointerdown', (e) => { if (press) press = null; else if(e.button===0 && e.isPrimary) press={x:e.clientX,y:e.clientY,time:performance.now(),id:e.pointerId}; }, {signal:listeners.signal});
+  canvas.addEventListener('pointermove',e=>{if(press && Math.hypot(e.clientX-press.x,e.clientY-press.y)>=5) press.moved=true;},{signal:listeners.signal});
+  canvas.addEventListener('pointercancel',()=>{press=null;},{signal:listeners.signal});
+  canvas.addEventListener('pointerup', (e) => {
+    const p=press; press=null;
+    if(!crossing || !appearance || !p || p.moved || p.id!==e.pointerId || performance.now()-p.time>450 || Math.hypot(e.clientX-p.x,e.clientY-p.y)>=5) return;
+    const box=canvas.getBoundingClientRect();
+    const ray=new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((e.clientX-box.left)/box.width*2-1,1-(e.clientY-box.top)/box.height*2),camera);
+    ray.near=camera.near; ray.far=camera.far;
+    current.updateMatrixWorld(true);
+    const pickStart=performance.now(); const hit=ray.intersectObject(current,false)[0]; lastPickMs=performance.now()-pickStart;
+    if(!hit) return;
+    const local=current.worldToLocal(hit.point.clone());
+    if(appearance.add(local,radius)) { brush.position.copy(hit.point); brush.scale.setScalar(radius*current.getWorldScale(new THREE.Vector3()).x); brush.visible=true; }
+  }, {signal:listeners.signal});
   const keys = new Set();
   const pointers = new Set();
-  const listeners = new AbortController();
   const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE']);
   const direction = new THREE.Vector3();
   const translation = new THREE.Vector3();
@@ -143,11 +164,14 @@ export function initViewer(container, { onStateChange = () => {}, onPerformance 
       }
       controls.update();
     }
+    appearance?.tick();
     profile.frame(() => renderer.render(scene, camera));
     if (time - lastPerformance >= 1000) { lastPerformance = time; onPerformance(getPerformanceSnapshot()); }
   });
 
   function disposeScene() {
+    loadedFile=null;
+    appearance?.dispose(); appearance=null; appearanceData=null; brush.visible=false; press=null;
     loadVersion += 1;
     loadController?.abort();
     loadController = null;
@@ -167,7 +191,7 @@ export function initViewer(container, { onStateChange = () => {}, onPerformance 
     onPerformance(getPerformanceSnapshot());
   }
 
-  async function loadScene(file, metadata = null, metadataWarning = '') {
+  async function loadScene(file, metadata = null, metadataWarning = '', dual = null) {
     if (disposed) return false;
     disposeScene();
     const version = loadVersion;
@@ -190,7 +214,9 @@ export function initViewer(container, { onStateChange = () => {}, onPerformance 
       initial = createInitialView(metadata, sampleSubject(splat.packedSplats ?? splat.extSplats));
       if (metadataWarning) initial.warning = [metadataWarning, initial.warning].filter(Boolean).join('；');
       current = splat;
-      if (sourceSplats > policy.lodAbove && splat.packedSplats) {
+      loadedFile=file;
+      if (dual) { appearance=installAppearance(splat,dual); appearanceData=dual; radius=dual.manifest.interaction?.default_radius || initial.depth*.05; }
+      if (!dual && sourceSplats > policy.lodAbove && splat.packedSplats) {
         setPhase('lod');
         const lodStart = performance.now();
         // Spark performs tiny-lod construction in its WebWorker; the original downloaded Blob is kept.
@@ -249,6 +275,7 @@ export function initViewer(container, { onStateChange = () => {}, onPerformance 
     renderer.setAnimationLoop(null);
     profile.dispose();
     renderer.dispose();
+    brush.geometry.dispose(); brush.material.dispose();
     canvas.remove();
   }
 
@@ -256,6 +283,7 @@ export function initViewer(container, { onStateChange = () => {}, onPerformance 
   const getViewState = () => ({
     ready: Boolean(current) && phase === 'ready', phase, playing: Boolean(demo), warning: initial?.warning || '',
     position: camera.position.toArray(), quaternion: camera.quaternion.toArray(),
+    up: camera.up.toArray(),
     target: controls?.target.toArray() ?? null, projection: camera.projectionMatrix.toArray(),
     initialPosition: initial?.position.toArray(), speed: initial?.speed,
     amplitude: demo?.amplitude, depth: initial?.depth,
@@ -263,8 +291,27 @@ export function initViewer(container, { onStateChange = () => {}, onPerformance 
   function getPerformanceSnapshot() {
     return profile.snapshot({ ready: Boolean(current) && phase === 'ready', phase, sourceSplats,
       displayedSplats: spark?.activeSplats ?? 0, residentScenes: current ? 1 : 0,
+      lastPickMs, crossingRegions: appearance?.regions.length || 0,
       policy: { ...policy, lodEnabled, effectivePixelRatio: renderer.getPixelRatio() } });
   }
   resize();
-  return { loadScene, disposeScene, dispose, resetCamera, resizeViewer: resize, startDemo, stopDemo, getViewState, getPerformanceSnapshot };
+  return { loadScene, disposeScene, dispose, resetCamera, resizeViewer: resize, startDemo, stopDemo, getViewState, getPerformanceSnapshot,
+    attachAppearance: async (data) => {
+      if(!current || phase!=='ready' || appearance || lodEnabled || !loadedFile) return false;
+      const version=loadVersion, file=loadedFile;
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
+      if(version!==loadVersion || disposed || hash!==data.baseHash) return false;
+      appearance=installAppearance(current,data); appearanceData=data;
+      radius=data.manifest.interaction.default_radius;
+      return true;
+    },
+    restoreView: (view) => { if(!current || !controls || !view.target) return; camera.position.fromArray(view.position); camera.quaternion.fromArray(view.quaternion); if(view.up) camera.up.fromArray(view.up); controls.target.fromArray(view.target); controls.update(); },
+    getAppearanceHash: () => appearance?.baseHash,
+    getCrossingRegions: () => appearance?.regions.map(r=>({...r,centerLocal:[...r.centerLocal]})) || [],
+    setAppearanceBase: (t) => { appearance?.setBase(t); brush.visible=false; },
+    updateAppearance: (data) => { if(!appearance || data.baseHash!==appearance.baseHash) return false; appearance.replace(data); appearanceData=data; return true; },
+    setCrossing: (value) => {crossing=value;brush.visible=value && appearance?.regions.length>0;},
+    setRadiusFraction: (f) => { radius=(appearanceData?.manifest.interaction?.default_radius || initial?.depth*.05)*f/.05; },
+    undoCrossing: () => {appearance?.undo();brush.visible=false;}, clearCrossing: () => {appearance?.clear();brush.visible=false;},
+  };
 }

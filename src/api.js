@@ -2,8 +2,9 @@
 // That server holds the FlashWorld credential and forwards its API and assets.
 import { ApiError, getJson, networkError, responseError } from './http.js';
 import { downloadAsset } from './download.js';
+import { multiviewCapability, validateMultiviewFiles } from './multiview.js';
 /** 向同源应用服务端发送请求。输入路径和 fetch 配置，成功返回 Response，失败抛出可显示的错误。 */
-async function request(path, options = {}) {
+async function request(path, options = {}, preferStatusMessage = false) {
   let response;
   try {
     response = await fetch(path, options);
@@ -12,6 +13,10 @@ async function request(path, options = {}) {
   }
   if (!response.ok) {
     const error = responseError(response);
+    if (preferStatusMessage) {
+      void response.body?.cancel().catch(() => {});
+      throw error;
+    }
     try {
       const body = await response.json();
       if (typeof body.detail === 'string') error.message = body.detail;
@@ -23,9 +28,10 @@ async function request(path, options = {}) {
 }
 
 /** 将 File 或 Blob 作为 multipart 的 image 字段上传。输入目标路径、图片和取消信号，返回 Response。 */
-async function postImage(path, image, signal) {
+async function postImage(path, image, signal, fields = {}) {
   const form = new FormData();
   form.append('image', image, image.name || 'image.png');
+  for (const [name, value] of Object.entries(fields)) form.append(name, value);
   return request(path, { method: 'POST', body: form, signal, redirect: 'error' });
 }
 
@@ -47,8 +53,36 @@ export async function generateRealisticImage(image, signal) {
 }
 
 /** 提交图片到应用服务端的 3D 接口。输入图片和取消信号，返回含 job_id 的任务响应。 */
-export async function submitScene(image, signal) {
-  return (await postImage('/api/generate', image, signal)).json();
+export async function submitScene(image, signal, options = {}) {
+  if (Object.keys(options).some((key) => key !== 'trajectory')
+    || (options.trajectory !== undefined && options.trajectory !== 'lookback')) {
+    throw new Error('不支持的生成参数');
+  }
+  const fields = options.trajectory === 'lookback' ? { trajectory: 'lookback' } : {};
+  return (await postImage('/api/generate', image, signal, fields)).json();
+}
+
+export async function getServiceHealth(signal, options = {}) {
+  return getJson('/api/health', signal, options);
+}
+
+export const getStyleOptions = (signal) => getJson('/api/style/options', signal);
+export async function submitStyle(photoJobId, painting, gamma, signal) {
+  validateJobId(photoJobId);
+  if (!Number.isFinite(gamma) || gamma < .3 || gamma > .95) throw Error('γ 超出范围');
+  const form = new FormData(); form.append('painting', painting, painting.name || 'painting.png'); form.append('gamma', String(gamma));
+  return (await request(`/api/jobs/${photoJobId}/stylize`, { method:'POST', body:form, signal, redirect:'error' }, true)).json();
+}
+
+// DA3 accepts only repeated images fields. Never send single-image/video options.
+export async function submitMultiview(orderedViews, signal, health) {
+  validateMultiviewFiles(orderedViews, multiviewCapability(health));
+  const form = new FormData();
+  for (const file of orderedViews) form.append('images', file, file.name || 'view.png');
+  const response = await request('/api/generate/multiview', {
+    method: 'POST', body: form, signal, redirect: 'error',
+  }, true);
+  return response.json();
 }
 
 /** 查询指定任务。输入 jobId 和取消信号，返回包含状态、阶段、资产和错误的响应对象。 */

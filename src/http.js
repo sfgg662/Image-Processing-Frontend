@@ -36,7 +36,14 @@ export function networkError(error, signal) {
 }
 
 export function responseError(response) {
-  const messages = { 401: '认证失败，请检查服务端代理配置', 403: '没有读取此任务的权限', 404: '任务或资产不存在', 410: '任务资产已过期' };
+  const messages = {
+    409: '源任务不符合要求或已过期，需要重新重建；未自动收费重建',
+    401: '认证失败，请检查服务端代理配置', 403: '没有读取此任务的权限', 404: '任务或资产不存在', 410: '任务资产已过期',
+    413: '上传合计大小超过服务限制，请减少或压缩图片', 415: '图片格式不受支持，请使用 JPEG 或 PNG',
+    422: '图片或请求不符合要求，请检查张数、格式、真实内容和尺寸',
+    429: '任务队列已满或请求过于频繁，请稍后重试',
+    503: '重建服务暂不可用，请检查连接或稍后重试', 507: '服务器存储空间不足，请联系服务维护者',
+  };
   const retryAfter = response.headers.get('retry-after');
   const delay = retryAfter === null ? 0 : /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
   return new ApiError(messages[response.status] || `服务请求失败（${response.status}）`, {
