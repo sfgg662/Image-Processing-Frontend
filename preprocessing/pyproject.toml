@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "painting-preprocess"
+version = "1.0.0"
+description = "Offline painting references for Stage 1 landscape translation"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24,<3",
+    "opencv-python>=4.8,<5",
+    "Pillow>=10",
+    "PyWavelets>=1.5,<2",
+]
+
+[project.optional-dependencies]
+sr = ["torch>=2.4,<3"]
+
+[tool.setuptools]
+packages = ["painting_preprocess"]
